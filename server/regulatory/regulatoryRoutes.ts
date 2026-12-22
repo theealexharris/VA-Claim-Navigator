@@ -10,7 +10,14 @@
 import type { Express, Request, Response } from "express";
 import rateLimit from "express-rate-limit";
 import { requireInsforgeAuth } from "../insforge-auth";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { getManifest, getSection, getDiagnosticCode, search, loadDataset } from "./store";
+import { importFromContent } from "./importLocal";
+
+const __dirnameReg = path.dirname(fileURLToPath(import.meta.url));
+const HISTORY_PATH = path.join(__dirnameReg, "data", "version-history.json");
 
 function isAdmin(req: Request): boolean {
   const allow = (process.env.REGULATORY_ADMIN_EMAILS || "")
@@ -41,6 +48,25 @@ export function registerRegulatoryRoutes(app: Express) {
   // Keyword search across verified content only.
   app.get("/api/regulatory/search", limiter, (req: Request, res: Response) => {
     return res.json(search(String(req.query.q || "")));
+  });
+
+  // Version history ledger (directive §6).
+  app.get("/api/regulatory/history", limiter, (_req: Request, res: Response) => {
+    try { return res.json(JSON.parse(fs.readFileSync(HISTORY_PATH, "utf8"))); }
+    catch { return res.json([]); }
+  });
+
+  // Admin: MANUAL import of an uploaded official file (directive items 2, 3).
+  // Body: { content: "<xml or json>", effectiveDate: "YYYY-MM-DD", eCFRIssueDate?, filenameHint? }
+  // Writes the dataset only if validation passes (directive §8).
+  app.post("/api/admin/regulatory/import", requireInsforgeAuth(), limiter, (req: Request, res: Response) => {
+    if (!isAdmin(req)) return res.status(403).json({ message: "Administrator access required." });
+    const { content, effectiveDate, eCFRIssueDate, filenameHint } = req.body || {};
+    if (typeof content !== "string" || !content.trim()) return res.status(400).json({ message: "Missing file content." });
+    if (typeof effectiveDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(effectiveDate)) return res.status(400).json({ message: "effectiveDate (YYYY-MM-DD) is required." });
+    const out = importFromContent({ content, effectiveDate, eCFRIssueDate, filenameHint, method: "manual" });
+    loadDataset(true);
+    return res.status(out.ok ? 200 : 422).json(out);
   });
 
   // Admin: trigger authoritative re-ingestion from eCFR and bump the dataset version.

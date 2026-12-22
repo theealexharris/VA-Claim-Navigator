@@ -63,6 +63,35 @@ export function parseStructureForPart4(structure: any, effectiveDate: string, eC
  * the source; otherwise it is skipped (never guessed). Rating rows are captured
  * verbatim when present. This is intentionally conservative to avoid fabrication.
  */
+/**
+ * Parse the verified section index directly from the eCFR full-text XML of Part 4.
+ * eCFR renders sections as <DIV8 N="4.71a" TYPE="SECTION"><HEAD>§ 4.71a Heading.</HEAD>.
+ * Used by the MANUAL import path when the owner uploads the official XML file.
+ */
+export function parseEcfrXmlSections(xml: string, effectiveDate: string, eCFRIssueDate: string): RegulatorySection[] {
+  const out: RegulatorySection[] = [];
+  const authority = "GPO/NARA eCFR — 38 C.F.R. Part 4" as const;
+  // Match section-type DIV nodes with an N attribute of the form 4.<n>[a].
+  const divRe = /<DIV8\b[^>]*\bN="(4\.\d+[a-z]?)"[^>]*\bTYPE="SECTION"[^>]*>([\s\S]*?)<\/DIV8>/gi;
+  let m: RegExpExecArray | null;
+  const seen = new Set<string>();
+  while ((m = divRe.exec(xml))) {
+    const section = m[1];
+    if (seen.has(section)) continue;
+    seen.add(section);
+    const headMatch = /<HEAD>([\s\S]*?)<\/HEAD>/i.exec(m[2]);
+    let heading = headMatch ? headMatch[1] : "";
+    heading = heading.replace(/<[^>]+>/g, "").replace(/§\s*4\.\d+[a-z]?\s*/i, "").replace(/\s+/g, " ").trim();
+    out.push({
+      section,
+      heading,
+      source: { url: `${CURRENT_BASE}#p-${section}`, effectiveDate, eCFRIssueDate, authority },
+      status: "verified",
+    });
+  }
+  return out;
+}
+
 export function parsePart4DiagnosticCodes(xml: string, effectiveDate: string, eCFRIssueDate: string): DiagnosticCode[] {
   const out: DiagnosticCode[] = [];
   const authority = "GPO/NARA eCFR — 38 C.F.R. Part 4" as const;
