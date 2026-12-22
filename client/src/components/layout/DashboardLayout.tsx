@@ -19,7 +19,8 @@ import {
   Lock,
   MessageSquare,
   CalendarDays,
-  ScrollText
+  ScrollText,
+  Scale
 } from "lucide-react";
 import { ContactUsDialog } from "@/components/ContactUsDialog";
 import { CONTACT_EMAIL_ADMIN, FEEDBACK_EMAIL } from "@/lib/contact";
@@ -185,6 +186,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
         {/* Booking calendar for the Onboarding Consulting Call */}
         <NavItem href="/dashboard/calendar" icon={CalendarDays} label="Calendar" isActive={location === "/dashboard/calendar"} />
         <NavItem href="/dashboard/narrative" icon={ScrollText} label="Personal Narrative" isActive={location === "/dashboard/narrative"} />
+        <NavItem href="/dashboard/regulatory" icon={Scale} label="Regulatory Library" isActive={location === "/dashboard/regulatory"} />
 
         <div className="pt-4 pb-2 px-3 text-xs font-semibold text-sidebar-foreground/50 uppercase tracking-wider">
           Support

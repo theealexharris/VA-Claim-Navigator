@@ -30,6 +30,7 @@ import Notifications from "@/pages/Notifications";
 import ConsultationBooking from "@/pages/ConsultationBooking";
 import BookingCalendar from "@/pages/BookingCalendar";
 import NarrativeBuilder from "@/pages/NarrativeBuilder";
+import RegulatoryLibrary from "@/pages/RegulatoryLibrary";
 import PrivacyPolicy from "@/pages/PrivacyPolicy";
 import TermsOfService from "@/pages/TermsOfService";
 import ComplianceNotice from "@/pages/ComplianceNotice";
@@ -137,6 +138,11 @@ function Router() {
       <Route path="/dashboard/narrative">
         <ProtectedRoute>
           <NarrativeBuilder />
+        </ProtectedRoute>
+      </Route>
+      <Route path="/dashboard/regulatory">
+        <ProtectedRoute>
+          <RegulatoryLibrary />
         </ProtectedRoute>
       </Route>
       <Route path="/dashboard/coach">

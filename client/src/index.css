@@ -29,7 +29,10 @@
   
   --color-accent: hsl(var(--accent));
   --color-accent-foreground: hsl(var(--accent-foreground));
-  
+  --color-charcoal: hsl(var(--charcoal));
+  --color-charcoal-foreground: hsl(var(--charcoal-foreground));
+  --color-gold: hsl(var(--gold));
+
   --color-destructive: hsl(var(--destructive));
   --color-destructive-foreground: hsl(var(--destructive-foreground));
   
@@ -83,8 +86,12 @@
   --primary-foreground: 210 40% 98%;
 
   /* Secondary - Muted Gold/Brass */
-  --secondary: 42 45% 55%; /* #cdad5e - adjusted for better contrast if used as bg */
+  --secondary: 41 42% 48%; /* muted gold #b8932f — brand accent / CTAs */
   --secondary-foreground: 216 45% 22%;
+  /* Modernized brand palette: navy (primary), charcoal (neutral), muted gold (accent) */
+  --charcoal: 215 16% 24%; /* #333b47 */
+  --charcoal-foreground: 210 40% 98%;
+  --gold: 41 42% 48%;
 
   /* Muted - Cool Greys */
   --muted: 210 20% 96%;
