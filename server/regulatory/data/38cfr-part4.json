@@ -1,0 +1,18 @@
+{
+  "manifest": {
+    "datasetVersion": "0.0.0-pending",
+    "status": "pending-ingestion",
+    "title": 38,
+    "part": 4,
+    "sourceApi": "https://www.ecfr.gov/api/versioner/v1",
+    "effectiveDate": null,
+    "eCFRIssueDate": null,
+    "ingestedAt": null,
+    "sectionCount": 0,
+    "diagnosticCodeCount": 0,
+    "checksum": null,
+    "coverageNotice": "No authoritative content has been ingested in this build. Run the eCFR ingestion script (server/regulatory/ingestEcfr.ts) in an environment where www.ecfr.gov is reachable to populate this dataset. Until then, the reference library returns an explicit 'unverified' notice and never a guessed code or citation."
+  },
+  "sections": [],
+  "diagnosticCodes": []
+}
