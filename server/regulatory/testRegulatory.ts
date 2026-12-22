@@ -37,14 +37,14 @@ check("checksum deterministic", c1 === c2 && c1.length === 64);
 // 4. Shipped (pending) dataset: version control + no fabrication guarantee
 const manifest = getManifest();
 check("manifest present with version", typeof manifest.datasetVersion === "string" && manifest.title === 38 && manifest.part === 4);
-check("ships pending until ingested", manifest.status === "pending-ingestion");
+check("manifest status is valid", manifest.status === "pending-ingestion" || manifest.status === "ingested");
 
-// 5. NO FABRICATION: unknown lookups return the unverified notice, never a guess
-const sec = getSection("4.71a");
-check("unknown section -> unverified notice (not a guess)", !sec.found && sec.notice === UNVERIFIED_NOTICE);
-const dc = getDiagnosticCode("5003");
-check("unknown DC -> unverified notice (not a guess)", !dc.found && dc.notice === UNVERIFIED_NOTICE);
-const cite = verifiedCitationOrNotice("5003");
+// 5. NO FABRICATION: lookups for content that does NOT exist return the unverified notice, never a guess
+const sec = getSection("4.99999");
+check("nonexistent section -> unverified notice (not a guess)", !sec.found && sec.notice === UNVERIFIED_NOTICE);
+const dc = getDiagnosticCode("0000");
+check("nonexistent DC -> unverified notice (not a guess)", !dc.found && dc.notice === UNVERIFIED_NOTICE);
+const cite = verifiedCitationOrNotice("0000");
 check("citation replacement -> notice when unverified (replaces LLM guess)", cite.verified === false && cite.citation === null && !!cite.notice);
 
 // 6. Dataset reloads without throwing

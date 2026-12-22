@@ -20,7 +20,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { RegulatoryDataset, DatasetManifest, RegulatorySection, DiagnosticCode } from "./schema";
+import { execFileSync } from "node:child_process";
 import { parseStructureForPart4, parseEcfrXmlSections, parsePart4DiagnosticCodes } from "./ingestEcfr";
+import { parsePdfText } from "./pdfParser";
 import { validateDataset, type ValidationResult } from "./validate";
 import { computeChecksum, loadDataset } from "./store";
 
@@ -112,8 +114,42 @@ export function importFromContent(input: ImportInput): ImportOutput {
   return { ok: true, validation, manifest: dataset.manifest, message: `Imported ${sections.length} sections and ${diagnosticCodes.length} diagnostic codes (effective ${effectiveDate}).` };
 }
 
-/** Import directly from a file path. */
+/** Build + validate + write a dataset from already-parsed records (shared by all paths). */
+function writeParsed(
+  sections: RegulatorySection[], diagnosticCodes: DiagnosticCode[],
+  effectiveDate: string, eCFRIssueDate: string, method: "manual" | "auto", coverageNotice: string,
+): ImportOutput {
+  const checksum = computeChecksum({ sections, diagnosticCodes });
+  const dataset: RegulatoryDataset = {
+    manifest: {
+      datasetVersion: `1.0.0+${effectiveDate}`, status: "ingested", title: 38, part: 4,
+      sourceApi: API_BASE, effectiveDate, eCFRIssueDate, ingestedAt: new Date().toISOString(),
+      sectionCount: sections.length, diagnosticCodeCount: diagnosticCodes.length, checksum, coverageNotice,
+    },
+    sections, diagnosticCodes,
+  };
+  const validation = validateDataset(dataset);
+  if (!validation.ok) return { ok: false, validation, message: "Validation failed — dataset NOT written. Confirm the uploaded file is the full, official Part 4." };
+  fs.writeFileSync(DATA_PATH, JSON.stringify(dataset, null, 2));
+  appendHistory(dataset.manifest, method);
+  try { loadDataset(true); } catch {}
+  return { ok: true, validation, manifest: dataset.manifest, message: `Imported ${sections.length} sections and ${diagnosticCodes.length} diagnostic codes (effective ${effectiveDate}).` };
+}
+
+/** Import from the extracted text of the official Part 4 PDF. */
+export function importFromPdfText(text: string, effectiveDate: string, eCFRIssueDate?: string, method: "manual" | "auto" = "manual"): ImportOutput {
+  const { sections, diagnosticCodes } = parsePdfText(text, effectiveDate, eCFRIssueDate || effectiveDate);
+  return writeParsed(sections, diagnosticCodes, effectiveDate, eCFRIssueDate || effectiveDate, method,
+    `Imported (${method}) from the official 38 C.F.R. Part 4 PDF for effective date ${effectiveDate}. Section index + verbatim section bodies verified; diagnostic-code index parsed conservatively (criteria preserved verbatim in section bodies).`);
+}
+
+/** Import directly from a file path (.xml, .json, or .pdf). */
 export function importFromFile(filePath: string, effectiveDate: string, eCFRIssueDate?: string, method: "manual" | "auto" = "manual"): ImportOutput {
+  if (/\.pdf$/i.test(filePath)) {
+    // Extract text with the local `pdftotext -layout` (no cloud converter — directive §13).
+    const text = execFileSync("pdftotext", ["-layout", filePath, "-"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+    return importFromPdfText(text, effectiveDate, eCFRIssueDate, method);
+  }
   const content = fs.readFileSync(filePath, "utf8");
   return importFromContent({ content, filenameHint: filePath, effectiveDate, eCFRIssueDate, method });
 }
