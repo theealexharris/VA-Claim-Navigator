@@ -10,4 +10,4 @@ vite.config.ts.*
 .env.*.local
 *.env
 *.env.local
-temp-uploads
+temp-uploadstmp/
