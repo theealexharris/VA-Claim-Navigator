@@ -192,16 +192,27 @@ Supabase root CA you used locally with `NODE_EXTRA_CA_CERTS` — as a **Secret F
 
 **7c. Deploy** the staging service (your action, when ready). Health Check Path = `/healthz`.
 
-**7d. Smoke test after deploy:**
+**7d. Smoke test after deploy.** The owner-only gate now covers the **entire** site including `/api` and
+`/objects` (only `/healthz` is open). Browsers get in with Basic (which sets a `vcn_staging` cookie used
+by subsequent calls); non-browser clients present the access token via the `X-Staging-Access` header.
+Derive the access token from your lock password:
 ```powershell
-$base = "https://<your-staging-service>.onrender.com"
-curl.exe -s -o NUL -w "healthz: %{http_code}`n" "$base/healthz"                      # expect 200
-curl.exe -s -o NUL -w "home no-creds: %{http_code}`n" "$base/"                       # expect 401 (owner lock)
+$base  = "https://<your-staging-service>.onrender.com"
+# Access token = HMAC-SHA256(STAGING_LOCK_PASSWORD, "vcn-staging-access-v1"), hex:
+$hmac  = [System.Security.Cryptography.HMACSHA256]::new([Text.Encoding]::UTF8.GetBytes($env:STAGING_LOCK_PASSWORD))
+$token = -join ($hmac.ComputeHash([Text.Encoding]::UTF8.GetBytes("vcn-staging-access-v1")) | % { $_.ToString("x2") })
+
+curl.exe -s -o NUL -w "healthz: %{http_code}`n" "$base/healthz"                       # expect 200 (open)
+curl.exe -s -o NUL -w "home no-creds: %{http_code}`n" "$base/"                        # expect 401 (gated)
 curl.exe -s -o NUL -u "$env:STAGING_LOCK_USER`:<password>" -w "home creds: %{http_code}`n" "$base/"   # expect 200
-# registration should be blocked when PUBLIC_REGISTRATION=closed:
-curl.exe -s -o NUL -w "register: %{http_code}`n" -X POST -H "Content-Type: application/json" `
+curl.exe -s -o NUL -w "public API no token: %{http_code}`n" "$base/api/auth/status"  # expect 401 (gated!)
+curl.exe -s -o NUL -H "X-Staging-Access: $token" -w "public API w/token: %{http_code}`n" "$base/api/auth/status"  # expect 200
+# registration blocked when PUBLIC_REGISTRATION=closed (needs the staging token to reach the policy):
+curl.exe -s -o NUL -H "X-Staging-Access: $token" -w "register: %{http_code}`n" -X POST -H "Content-Type: application/json" `
   --data '{""email"":""x@example.test"",""password"":""abcdef""}' "$base/api/auth/register"            # expect 403
 ```
+Keep `STAGING_LOCK_PASSWORD` secret — the access token is derived from it. `npm run test:docs` computes
+this header automatically when `STAGING_LOCK_PASSWORD` is set in the session.
 
 ## 8. Customer document-access isolation tests (including the privileged storage client)
 Run the guarded live isolation suite from `C:\Users\Alex Harris\VA-Claim-Navigator-staging-local` (Step 3 variables + `SEED_USER_PASSWORD` still set):

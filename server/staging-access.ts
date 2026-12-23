@@ -13,7 +13,9 @@
  * NEVER logs secret values.
  */
 import type { Request, Response, NextFunction } from "express";
-import { timingSafeEqual } from "node:crypto";
+import { timingSafeEqual, createHmac } from "node:crypto";
+
+const STAGING_COOKIE = "vcn_staging";
 
 function safeEqual(a: string, b: string): boolean {
   const ba = Buffer.from(a);
@@ -27,35 +29,88 @@ export function stagingLockEnabled(): boolean {
   return !!(process.env.STAGING_LOCK_USER && process.env.STAGING_LOCK_PASSWORD);
 }
 
+/** The staging access token — an HMAC over the lock secret. Knowing it proves owner authorization. */
+function stagingAccessToken(): string {
+  const secret = process.env.STAGING_LOCK_PASSWORD || "";
+  return createHmac("sha256", secret).update("vcn-staging-access-v1").digest("hex");
+}
+
+function readCookie(req: Request, name: string): string | undefined {
+  const raw = req.headers.cookie || "";
+  for (const part of raw.split(";")) {
+    const i = part.indexOf("=");
+    if (i === -1) continue;
+    if (part.slice(0, i).trim() === name) return decodeURIComponent(part.slice(i + 1).trim());
+  }
+  return undefined;
+}
+
+function hasValidBasic(req: Request): boolean {
+  const header = req.headers.authorization || "";
+  if (!header.startsWith("Basic ")) return false;
+  try {
+    const decoded = Buffer.from(header.slice(6), "base64").toString("utf8");
+    const idx = decoded.indexOf(":");
+    const user = decoded.slice(0, idx);
+    const pass = decoded.slice(idx + 1);
+    return safeEqual(user, process.env.STAGING_LOCK_USER!) && safeEqual(pass, process.env.STAGING_LOCK_PASSWORD!);
+  } catch {
+    return false;
+  }
+}
+
 /**
- * HTTP Basic Auth gate for the entire site (owner-only staging access).
+ * Owner-only staging access gate for the ENTIRE site, including /api and /objects.
+ *
+ * Bearer-compatible: the gate never reads the Authorization header for API calls (that carries the
+ * app JWT). Instead it accepts ANY of three independent proofs of owner authorization:
+ *   1) a valid `vcn_staging` cookie (set automatically after a Basic sign-in on the app shell);
+ *   2) HTTP Basic credentials (browser page load) — on success it issues the cookie;
+ *   3) an `X-Staging-Access` header equal to the access token (non-browser clients / test scripts).
+ *
+ * Because the SPA loads the shell via Basic (→ cookie), its later `fetch` calls send the cookie
+ * alongside `Authorization: Bearer <jwt>` with no header collision. Unauthorized visitors have none
+ * of the three proofs, so even otherwise-public API endpoints are unreachable. /healthz stays open.
  * No-op when STAGING_LOCK_USER/PASSWORD are unset (e.g. production).
  */
 export function stagingSiteLock() {
   return (req: Request, res: Response, next: NextFunction) => {
     if (!stagingLockEnabled()) return next();
     if (req.path === "/healthz") return next(); // readiness probe must stay reachable
-    // Exempt API and object routes: they carry their own Authorization: Bearer (JWT) and enforce
-    // per-route auth. The Basic site lock uses the same header, so gating /api here would block the
-    // SPA's authenticated calls. The HTML app shell and static assets remain locked (owner-only load);
-    // protected APIs still return 401 without a valid token, and registration is governed separately.
-    if (req.path.startsWith("/api/") || req.path.startsWith("/objects/")) return next();
 
-    const header = req.headers.authorization || "";
-    if (header.startsWith("Basic ")) {
-      try {
-        const decoded = Buffer.from(header.slice(6), "base64").toString("utf8");
-        const idx = decoded.indexOf(":");
-        const user = decoded.slice(0, idx);
-        const pass = decoded.slice(idx + 1);
-        if (safeEqual(user, process.env.STAGING_LOCK_USER!) && safeEqual(pass, process.env.STAGING_LOCK_PASSWORD!)) {
-          return next();
-        }
-      } catch { /* fall through to 401 */ }
+    const token = stagingAccessToken();
+
+    // (1) Already-authorized browser session via signed cookie.
+    const cookie = readCookie(req, STAGING_COOKIE);
+    if (cookie && safeEqual(cookie, token)) return next();
+
+    // (3) Non-browser client (test scripts, tooling) presenting the access token out-of-band.
+    const headerToken = (req.headers["x-staging-access"] as string) || "";
+    if (headerToken && safeEqual(headerToken, token)) return next();
+
+    // (2) Basic credentials on an app-shell load — issue the cookie for subsequent API/asset calls.
+    if (hasValidBasic(req)) {
+      const secure = (req.headers["x-forwarded-proto"] || "").toString().includes("https") || req.secure;
+      res.setHeader(
+        "Set-Cookie",
+        `${STAGING_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400${secure ? "; Secure" : ""}`,
+      );
+      return next();
     }
-    res.setHeader("WWW-Authenticate", 'Basic realm="VA Claim Navigator Staging"');
-    return res.status(401).send("Staging access requires authorization.");
+
+    // Denied. Prompt Basic for browser navigations; plain 401 (no challenge) for API/XHR clients.
+    const accept = (req.headers["accept"] || "").toString();
+    if (accept.includes("text/html")) {
+      res.setHeader("WWW-Authenticate", 'Basic realm="VA Claim Navigator Staging"');
+      return res.status(401).send("Staging access requires authorization.");
+    }
+    return res.status(401).json({ message: "Staging access requires authorization." });
   };
+}
+
+/** Exposed for tests/tooling: the current staging access token (empty when lock not configured). */
+export function stagingAccessTokenForTooling(): string {
+  return stagingLockEnabled() ? stagingAccessToken() : "";
 }
 
 export type RegistrationMode = "open" | "closed" | "allowlist";

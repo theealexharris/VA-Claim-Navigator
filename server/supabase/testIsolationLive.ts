@@ -60,14 +60,28 @@ async function main() {
   ok("user CANNOT change subscription_tier", after.data?.subscription_tier === before.data?.subscription_tier);
   ok("user CANNOT set stripe_customer_id", after.data?.stripe_customer_id === before.data?.stripe_customer_id);
 
-  // A3) Referral reward/status cannot be manipulated by the referrer (item 5)
+  // A3) Referral reward/status cannot be manipulated by the referrer at CREATE or UPDATE (item 5 / INSERT+UPDATE)
+  // INSERT: attempting to self-assign reward/status at creation must NOT persist (DB column INSERT grant).
+  const codeIns = `ISO-INS-${Date.now()}`;
+  const ins = await c1.from("referrals")
+    .insert({ referrer_id: u1.id, referral_code: codeIns, status: "rewarded", reward_amount: 99999, reward_paid_at: new Date().toISOString() })
+    .select("id");
+  // Either the DB rejects the privileged columns, or the row is created with safe defaults — never rewarded/99999.
+  const { data: insRow } = await admin.from("referrals").select("id, status, reward_amount, reward_paid_at").eq("referral_code", codeIns).maybeSingle();
+  ok("referrer CANNOT self-assign reward_amount on INSERT", !insRow || (insRow.reward_amount ?? 0) !== 99999);
+  ok("referrer CANNOT self-set status=rewarded on INSERT", !insRow || insRow.status !== "rewarded");
+  ok("referrer CANNOT self-set reward_paid_at on INSERT", !insRow || insRow.reward_paid_at == null);
+  if (insRow?.id) await admin.from("referrals").delete().eq("id", insRow.id);
+  else if (ins.data?.[0]?.id) await admin.from("referrals").delete().eq("id", ins.data[0].id);
+
+  // UPDATE: a legitimately created referral cannot later be escalated by the referrer.
   const code = `ISO-${Date.now()}`;
   const { data: ref } = await c1.from("referrals").insert({ referrer_id: u1.id, referral_code: code }).select("id, status, reward_amount").maybeSingle();
   if (ref?.id) {
     await c1.from("referrals").update({ status: "rewarded", reward_amount: 99999 }).eq("id", ref.id);
     const { data: refAfter } = await admin.from("referrals").select("status, reward_amount").eq("id", ref.id).maybeSingle();
-    ok("referrer CANNOT self-set reward_amount", (refAfter?.reward_amount ?? 0) !== 99999);
-    ok("referrer CANNOT self-flip status to rewarded", refAfter?.status !== "rewarded");
+    ok("referrer CANNOT self-set reward_amount on UPDATE", (refAfter?.reward_amount ?? 0) !== 99999);
+    ok("referrer CANNOT self-flip status to rewarded on UPDATE", refAfter?.status !== "rewarded");
     await admin.from("referrals").delete().eq("id", ref.id);
   } else {
     ok("could create referral for reward test", false);

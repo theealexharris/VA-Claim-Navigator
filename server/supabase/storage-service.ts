@@ -41,8 +41,8 @@ function stripPrivilegedUserColumns(row: Record<string, any>): Record<string, an
   return out;
 }
 
-// Referral fields a user must never set/modify directly (reward + payment-related + ownership).
-// Mirrors the column GRANTs in rls-policies.sql. Users may only touch referred_email.
+// Referral fields a user must never MODIFY directly (reward + payment-related + ownership).
+// Mirrors the column GRANTs in rls-policies.sql. On UPDATE, users may only touch referred_email.
 const PRIVILEGED_REFERRAL_COLUMNS = new Set([
   'id', 'referrer_id', 'referred_user_id', 'referral_code',
   'status', 'reward_amount', 'reward_paid_at', 'converted_at', 'created_at',
@@ -50,6 +50,18 @@ const PRIVILEGED_REFERRAL_COLUMNS = new Set([
 function stripPrivilegedReferralColumns(row: Record<string, any>): Record<string, any> {
   const out: Record<string, any> = {};
   for (const [k, v] of Object.entries(row)) if (!PRIVILEGED_REFERRAL_COLUMNS.has(k)) out[k] = v;
+  return out;
+}
+
+// Reward/status/payment fields a user must never SET when CREATING a referral. (referrer_id is
+// additionally forced to the caller's own id by the route + RLS WITH CHECK.) Users may supply only
+// referrer_id, referral_code, referred_email, referred_user_id on insert.
+const PRIVILEGED_REFERRAL_INSERT_COLUMNS = new Set([
+  'id', 'status', 'reward_amount', 'reward_paid_at', 'converted_at', 'created_at',
+]);
+function stripPrivilegedReferralInsert(row: Record<string, any>): Record<string, any> {
+  const out: Record<string, any> = {};
+  for (const [k, v] of Object.entries(row)) if (!PRIVILEGED_REFERRAL_INSERT_COLUMNS.has(k)) out[k] = v;
   return out;
 }
 
@@ -612,9 +624,13 @@ export class SupabaseStorageService implements IStorage {
   }
 
   async createReferral(referral: any, accessToken?: string): Promise<any> {
+    // When a user token is used, strip reward/status/payment fields so a referrer cannot grant
+    // themselves a reward (or a "rewarded" status) at creation time. Defaults apply server-side.
+    let payload = referral as Record<string, any>;
+    if (accessToken) payload = stripPrivilegedReferralInsert(payload);
     const { data, error } = await this.getClient(accessToken)
       .from('referrals')
-      .insert([referral])
+      .insert([payload])
       .select()
       .single();
 

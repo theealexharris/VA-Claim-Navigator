@@ -9,9 +9,16 @@
  *   + staging guard env + SUPABASE_URL + SUPABASE_SECRET_KEY + SEED_USER_PASSWORD
  * Run:  npm run test:docs
  */
+import { createHmac } from "node:crypto";
 import { assertStagingTarget } from "./guards";
 import { adminClient, userClient } from "./client";
 import { deleteUserFiles } from "./storage";
+
+// When the owner-only staging lock is enabled, every request (incl. /api, /objects) must present the
+// staging access token out-of-band via X-Staging-Access so it coexists with Authorization: Bearer.
+const STAGING_ACCESS = process.env.STAGING_LOCK_PASSWORD
+  ? createHmac("sha256", process.env.STAGING_LOCK_PASSWORD).update("vcn-staging-access-v1").digest("hex")
+  : "";
 
 const EMAIL1 = "synthetic.tester1@example.test";
 const EMAIL2 = "synthetic.tester2@example.test";
@@ -32,6 +39,7 @@ function must(name: string, cond: boolean): void {
 
 async function api(method: string, path: string, opts: { token?: string; json?: any; body?: Buffer; contentType?: string } = {}) {
   const headers: Record<string, string> = {};
+  if (STAGING_ACCESS) headers["X-Staging-Access"] = STAGING_ACCESS;
   if (opts.token) headers["Authorization"] = `Bearer ${opts.token}`;
   let body: any;
   if (opts.json !== undefined) { headers["Content-Type"] = "application/json"; body = JSON.stringify(opts.json); }

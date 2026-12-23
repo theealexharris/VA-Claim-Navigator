@@ -49,7 +49,7 @@ for (const t of ["lay_statements", "buddy_statements", "documents", "appeals"]) 
 }
 
 // 5) Every column named in the users GRANT list, and every privileged (locked) column, must exist.
-const grantMatch = sql.match(/grant update \(([\s\S]*?)\) on public\.users/i);
+const grantMatch = sql.match(/grant update \(([^)]*)\) on public\.users/i);
 ok("users GRANT list found", !!grantMatch);
 if (grantMatch) {
   const granted = grantMatch[1].split(",").map((s) => s.trim()).filter(Boolean);
@@ -61,6 +61,28 @@ if (grantMatch) {
     ok(`privileged users.${p} exists`, !!tables["users"]?.has(p));
     ok(`privileged users.${p} is NOT user-grantable`, !granted.includes(p));
   }
+}
+
+// 6) referrals privilege lockdown — INSERT and UPDATE column grants must exist and must NOT include
+//    reward/status/payment fields. Mirrors the app-layer strip sets.
+const refPrivileged = ["status", "reward_amount", "reward_paid_at", "converted_at"];
+
+ok("referrals revokes UPDATE from authenticated", /revoke update on public\.referrals from authenticated/i.test(sql));
+const refUpd = sql.match(/grant update \(([^)]*)\) on public\.referrals/i);
+ok("referrals UPDATE grant list found", !!refUpd);
+if (refUpd) {
+  const g = refUpd[1].split(",").map((s) => s.trim());
+  ok("referrals UPDATE grants only referred_email", g.length === 1 && g[0] === "referred_email");
+  for (const p of refPrivileged) ok(`referrals.${p} is NOT UPDATE-grantable`, !g.includes(p));
+}
+
+ok("referrals revokes INSERT from authenticated", /revoke insert on public\.referrals from authenticated/i.test(sql));
+const refIns = sql.match(/grant insert \(([^)]*)\) on public\.referrals/i);
+ok("referrals INSERT grant list found", !!refIns);
+if (refIns) {
+  const g = refIns[1].split(",").map((s) => s.trim()).filter(Boolean);
+  for (const col of g) ok(`granted referrals.${col} exists`, !!tables["referrals"]?.has(col));
+  for (const p of refPrivileged) ok(`referrals.${p} is NOT INSERT-grantable`, !g.includes(p));
 }
 
 console.log(fail === 0 ? "\nALL PASS" : `\n${fail} FAILURE(S)`);
