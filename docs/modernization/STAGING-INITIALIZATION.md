@@ -78,6 +78,10 @@ $dbPw        = [System.Net.NetworkCredential]::new("", $dbPwSecure).Password
 $secretSecure = Read-Host "Supabase SECRET key (sb_secret_...)" -AsSecureString
 $env:SUPABASE_SECRET_KEY = [System.Net.NetworkCredential]::new("", $secretSecure).Password
 
+# Supabase publishable key — REQUIRED for the live isolation/doc tests (sign-in runs on a
+# non-shared publishable-key client, never the admin client). Safe-ish but treat as a credential:
+$env:SUPABASE_PUBLISHABLE_KEY = Read-Host "Supabase PUBLISHABLE key (sb_publishable_...)"
+
 # Synthetic-account password you choose for all test users (entered hidden, >=10 chars):
 $seedSecure  = Read-Host "Synthetic seed password (>=10 chars)" -AsSecureString
 $env:SEED_USER_PASSWORD = [System.Net.NetworkCredential]::new("", $seedSecure).Password
@@ -172,7 +176,9 @@ manager, not in a file in the repo.
 `users` has the two synthetic rows.
 
 **7b. Confirm the remaining Render env vars are set** on the staging web service (you are completing these):
-`BACKEND_PROVIDER=supabase`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY` (the rotated value), `SUPABASE_JWKS_URL`,
+`BACKEND_PROVIDER=supabase`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY` (the rotated value),
+`SUPABASE_PUBLISHABLE_KEY` (**required** — used by the non-shared auth client for sign-in/verify/refresh so
+customer sessions never contaminate the privileged admin client), `SUPABASE_JWKS_URL`,
 `DATABASE_URL` (transaction pooler **6543** for runtime), `SESSION_SECRET`, `REGULATORY_ADMIN_EMAILS`,
 `STAGING_LOCK_USER`, `STAGING_LOCK_PASSWORD`, `PUBLIC_REGISTRATION=closed` (or `allowlist` +
 `REGISTRATION_ALLOWLIST`). Leave all `STRIPE_*` and `GHL_*` unset.

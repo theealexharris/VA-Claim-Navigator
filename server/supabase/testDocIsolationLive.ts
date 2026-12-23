@@ -11,7 +11,7 @@
  */
 import { createHmac } from "node:crypto";
 import { assertStagingTarget } from "./guards";
-import { adminClient, userClient } from "./client";
+import { adminClient, authClient, userClient } from "./client";
 import { deleteUserFiles } from "./storage";
 
 // When the owner-only staging lock is enabled, every request (incl. /api, /objects) must present the
@@ -55,9 +55,10 @@ async function login(email: string, password: string): Promise<{ token: string; 
   must(`login ${email} returns 200`, r.status === 200);
   const token = r.body?.accessToken || r.body?.token;
   must(`login ${email} returns an access token`, typeof token === "string" && token.length > 10);
-  // Resolve the canonical id via Supabase (authoritative) for RLS-backed setup inserts.
-  const { data } = await adminClient().auth.signInWithPassword({ email, password });
-  must(`resolve auth id for ${email}`, !!data?.user?.id);
+  // Resolve the canonical id via Supabase on a FRESH, non-shared publishable-key client (authClient) —
+  // never the shared admin client — so this sign-in cannot contaminate privileged queries.
+  const { data, error } = await authClient().auth.signInWithPassword({ email, password });
+  must(`resolve auth id for ${email}`, !error && !!data?.user?.id);
   return { token, id: data!.user!.id };
 }
 

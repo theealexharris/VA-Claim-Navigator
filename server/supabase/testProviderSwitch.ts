@@ -81,10 +81,13 @@ async function main() {
     process.env.DATABASE_URL = "postgresql://user:pass@aws-0-region.pooler.supabase.com:6543/postgres";
     const cfg = env.getSupabaseConfig();
     assert.strictEqual(cfg.url, "https://example.supabase.co");
-    assert.strictEqual(cfg.publishableKey, undefined); // not required server-side
   });
-  check("publishable key is documented as NOT required server-side", () => {
-    assert.strictEqual(env.SERVER_AUTH_NEEDS_PUBLISHABLE_KEY, false);
+  check("publishable key is REQUIRED for session-creating auth (authClient)", () => {
+    assert.strictEqual(env.SERVER_AUTH_NEEDS_PUBLISHABLE_KEY, true);
+    delete process.env.SUPABASE_PUBLISHABLE_KEY;
+    assert.throws(() => env.getPublishableKey(), /Missing required env var SUPABASE_PUBLISHABLE_KEY/);
+    process.env.SUPABASE_PUBLISHABLE_KEY = "sb_publishable_dummy";
+    assert.strictEqual(env.getPublishableKey(), "sb_publishable_dummy");
   });
 
   console.log(`\n${process.exitCode ? "FAILED" : "ALL PASS"} — ${passed} checks passed`);

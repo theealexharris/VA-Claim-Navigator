@@ -8,13 +8,18 @@
  *   refreshAccessToken-> { user, accessToken, refreshToken }
  *   signOutUser(token)
  *
- * Uses the SECRET-key admin client only (no publishable key needed server-side).
+ * Session model (customer-isolation safe):
+ *   - Account PROVISIONING uses the SECRET-key admin client (auth.admin.createUser / admin.signOut) —
+ *     admin API calls that never establish a user session.
+ *   - Session CREATION (signInWithPassword / verifyOtp / refreshSession) uses a FRESH, NON-SHARED
+ *     publishable-key authClient() per call, so a customer's session is never stored on the shared
+ *     privileged admin client and cannot leak into service/reference queries.
  *
  * STAGING / item 9 — outbound customer communications stay INACTIVE:
  *   admin.createUser({ email_confirm: true }) provisions a confirmed account WITHOUT
  *   sending any confirmation email. No transactional email is triggered here.
  */
-import { adminClient } from "./client";
+import { adminClient, authClient } from "./client";
 
 function sessionShape(user: any, session: any) {
   return {
@@ -35,8 +40,8 @@ export async function registerUser(email: string, password: string, name?: strin
   });
   if (createErr) throw new Error(createErr.message || "Registration failed");
 
-  // Issue a session via password grant (service key is a valid apikey for the token endpoint).
-  const { data: signIn, error: signErr } = await admin.auth.signInWithPassword({ email, password });
+  // Issue a session via password grant on a fresh, non-shared publishable-key client.
+  const { data: signIn, error: signErr } = await authClient().auth.signInWithPassword({ email, password });
   if (signErr) {
     // Account exists but session couldn't be issued — surface as verification step rather than a hard error.
     return { user: created.user, accessToken: null, refreshToken: null, requireEmailVerification: false };
@@ -45,19 +50,19 @@ export async function registerUser(email: string, password: string, name?: strin
 }
 
 export async function signInUser(email: string, password: string) {
-  const { data, error } = await adminClient().auth.signInWithPassword({ email, password });
+  const { data, error } = await authClient().auth.signInWithPassword({ email, password });
   if (error) throw new Error(error.message || "Invalid email or password");
   return sessionShape(data.user, data.session);
 }
 
 export async function verifyEmailDirect(email: string, otp: string) {
-  const { data, error } = await adminClient().auth.verifyOtp({ email, token: otp, type: "email" });
+  const { data, error } = await authClient().auth.verifyOtp({ email, token: otp, type: "email" });
   if (error) throw new Error(error.message || "Verification failed");
   return sessionShape(data.user, data.session);
 }
 
 export async function refreshAccessToken(refreshToken: string) {
-  const { data, error } = await adminClient().auth.refreshSession({ refresh_token: refreshToken });
+  const { data, error } = await authClient().auth.refreshSession({ refresh_token: refreshToken });
   if (error) throw new Error(error.message || "Session refresh failed");
   return sessionShape(data.user, data.session);
 }

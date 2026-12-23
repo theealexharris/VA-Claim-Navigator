@@ -40,9 +40,19 @@ export function getSupabaseConfig(): SupabaseConfig {
 }
 
 /**
- * Does the SERVER-SIDE auth workflow need the publishable key? NO.
- * - Server verifies JWTs locally via JWKS (public) and performs admin ops with the SECRET key.
- * - The publishable key is only for a browser client calling Supabase directly (RLS-safe),
- *   which this architecture does not do (the frontend calls the Express /api).
+ * Publishable key (sb_publishable_...). REQUIRED for session-creating auth operations, which run on
+ * a dedicated, non-shared publishable-key client (authClient) so they never contaminate the
+ * privileged admin client's session. Throws (fail-closed) if not configured.
  */
-export const SERVER_AUTH_NEEDS_PUBLISHABLE_KEY = false;
+export function getPublishableKey(): string {
+  return req("SUPABASE_PUBLISHABLE_KEY");
+}
+
+/**
+ * Does the SERVER-SIDE auth workflow need the publishable key? YES.
+ * - Server verifies JWTs locally via JWKS (public) and performs admin ops with the SECRET key, but
+ * - sign-in / verify / refresh issue sessions through the password/OTP/refresh grants, which MUST run
+ *   on an RLS-safe publishable-key client (authClient) rather than the secret-key admin client, so a
+ *   customer session is never stored on the shared privileged client.
+ */
+export const SERVER_AUTH_NEEDS_PUBLISHABLE_KEY = true;

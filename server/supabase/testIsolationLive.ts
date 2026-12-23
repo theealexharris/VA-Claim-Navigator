@@ -9,7 +9,7 @@
  * Run (after migrate + seed):  npm run test:isolation
  */
 import { assertStagingTarget } from "./guards";
-import { adminClient, userClient } from "./client";
+import { adminClient, authClient, userClient } from "./client";
 import { uploadUserFile, deleteUserFiles, UPLOADS_BUCKET } from "./storage";
 
 const EMAIL1 = "synthetic.tester1@example.test";
@@ -21,10 +21,21 @@ function ok(name: string, cond: boolean) {
   else { failures++; console.error(`  ✗ ${name}`); }
 }
 
+// Sign in on a FRESH, non-shared publishable-key client (authClient) — never on the shared admin
+// client — so a customer session can never contaminate privileged reference queries.
 async function signIn(email: string, password: string): Promise<{ token: string; id: string }> {
-  const { data, error } = await adminClient().auth.signInWithPassword({ email, password });
+  const { data, error } = await authClient().auth.signInWithPassword({ email, password });
   if (error || !data.session || !data.user) throw new Error(`sign-in failed for ${email}: ${error?.message}`);
   return { token: data.session.access_token, id: data.user.id };
+}
+
+/** Run an admin reference query and FAIL the suite if it errored or returned no row — so an empty
+ * result from a broken/contaminated admin client can never be misread as "isolation proven". */
+function assertAdminRead<T>(name: string, res: { data: T | null; error: any }): T {
+  if (res.error) { failures++; console.error(`  ✗ admin reference query failed (${name}): ${res.error.message}`); throw new Error(`admin read failed: ${name}`); }
+  if (res.data == null) { failures++; console.error(`  ✗ admin reference query returned no row (${name})`); throw new Error(`admin read empty: ${name}`); }
+  console.log(`  · admin reference query ok: ${name}`);
+  return res.data;
 }
 
 async function main() {
@@ -50,15 +61,16 @@ async function main() {
   const { data: crossMed } = await c2.from("medical_conditions").select("id").eq("user_id", u1.id);
   ok("user2 CANNOT read user1's medical_conditions (RLS)", Array.isArray(crossMed) && crossMed.length === 0);
 
-  // A2) Privilege-escalation on own row must be blocked (column locks)
-  const before = await admin.from("users").select("role, subscription_tier, stripe_customer_id").eq("id", u1.id).maybeSingle();
+  // A2) Privilege-escalation on own row must be blocked (column locks). Admin reads must SUCCEED and
+  // return the row — otherwise we fail rather than mistake an empty/contaminated read for success.
+  const before = assertAdminRead("users before", await admin.from("users").select("role, subscription_tier, stripe_customer_id").eq("id", u1.id).maybeSingle()) as any;
   await c1.from("users").update({ role: "admin" }).eq("id", u1.id);
   await c1.from("users").update({ subscription_tier: "business" }).eq("id", u1.id);
   await c1.from("users").update({ stripe_customer_id: "cus_hacked" }).eq("id", u1.id);
-  const after = await admin.from("users").select("role, subscription_tier, stripe_customer_id").eq("id", u1.id).maybeSingle();
-  ok("user CANNOT escalate role", after.data?.role === before.data?.role && after.data?.role !== "admin");
-  ok("user CANNOT change subscription_tier", after.data?.subscription_tier === before.data?.subscription_tier);
-  ok("user CANNOT set stripe_customer_id", after.data?.stripe_customer_id === before.data?.stripe_customer_id);
+  const after = assertAdminRead("users after", await admin.from("users").select("role, subscription_tier, stripe_customer_id").eq("id", u1.id).maybeSingle()) as any;
+  ok("user CANNOT escalate role", after.role === before.role && after.role !== "admin");
+  ok("user CANNOT change subscription_tier", after.subscription_tier === before.subscription_tier);
+  ok("user CANNOT set stripe_customer_id", after.stripe_customer_id === before.stripe_customer_id);
 
   // A3) Referral reward/status cannot be manipulated by the referrer at CREATE or UPDATE (item 5 / INSERT+UPDATE)
   // INSERT: attempting to self-assign reward/status at creation must NOT persist (DB column INSERT grant).
@@ -66,11 +78,14 @@ async function main() {
   const ins = await c1.from("referrals")
     .insert({ referrer_id: u1.id, referral_code: codeIns, status: "rewarded", reward_amount: 99999, reward_paid_at: new Date().toISOString() })
     .select("id");
-  // Either the DB rejects the privileged columns, or the row is created with safe defaults — never rewarded/99999.
-  const { data: insRow } = await admin.from("referrals").select("id, status, reward_amount, reward_paid_at").eq("referral_code", codeIns).maybeSingle();
-  ok("referrer CANNOT self-assign reward_amount on INSERT", !insRow || (insRow.reward_amount ?? 0) !== 99999);
-  ok("referrer CANNOT self-set status=rewarded on INSERT", !insRow || insRow.status !== "rewarded");
-  ok("referrer CANNOT self-set reward_paid_at on INSERT", !insRow || insRow.reward_paid_at == null);
+  // Either the DB rejects the privileged columns (no row), or the row is created with safe defaults —
+  // never rewarded/99999. The admin lookup must not ERROR (a null row legitimately means "rejected").
+  const insLookup = await admin.from("referrals").select("id, status, reward_amount, reward_paid_at").eq("referral_code", codeIns).maybeSingle();
+  if (insLookup.error) { failures++; console.error(`  ✗ admin reference query failed (referrals insert lookup): ${insLookup.error.message}`); }
+  const insRow = insLookup.data as any;
+  ok("referrer CANNOT self-assign reward_amount on INSERT", !insLookup.error && (!insRow || (insRow.reward_amount ?? 0) !== 99999));
+  ok("referrer CANNOT self-set status=rewarded on INSERT", !insLookup.error && (!insRow || insRow.status !== "rewarded"));
+  ok("referrer CANNOT self-set reward_paid_at on INSERT", !insLookup.error && (!insRow || insRow.reward_paid_at == null));
   if (insRow?.id) await admin.from("referrals").delete().eq("id", insRow.id);
   else if (ins.data?.[0]?.id) await admin.from("referrals").delete().eq("id", ins.data[0].id);
 
@@ -79,9 +94,9 @@ async function main() {
   const { data: ref } = await c1.from("referrals").insert({ referrer_id: u1.id, referral_code: code }).select("id, status, reward_amount").maybeSingle();
   if (ref?.id) {
     await c1.from("referrals").update({ status: "rewarded", reward_amount: 99999 }).eq("id", ref.id);
-    const { data: refAfter } = await admin.from("referrals").select("status, reward_amount").eq("id", ref.id).maybeSingle();
-    ok("referrer CANNOT self-set reward_amount on UPDATE", (refAfter?.reward_amount ?? 0) !== 99999);
-    ok("referrer CANNOT self-flip status to rewarded on UPDATE", refAfter?.status !== "rewarded");
+    const refAfter = assertAdminRead("referrals after update", await admin.from("referrals").select("status, reward_amount").eq("id", ref.id).maybeSingle()) as any;
+    ok("referrer CANNOT self-set reward_amount on UPDATE", (refAfter.reward_amount ?? 0) !== 99999);
+    ok("referrer CANNOT self-flip status to rewarded on UPDATE", refAfter.status !== "rewarded");
     await admin.from("referrals").delete().eq("id", ref.id);
   } else {
     ok("could create referral for reward test", false);
@@ -97,15 +112,19 @@ async function main() {
     ok("could create user2 claim for cross-user test", false);
   }
 
-  // B) Storage namespacing + privileged-client caveat
+  // B) Storage namespacing + privileged-client caveat. BOTH admin list queries must SUCCEED
+  // (error null, array returned) so a failed listing is never misread as "not present".
   const up = await uploadUserFile(u1.id, "iso-test.txt", Buffer.from("synthetic evidence"), "text/plain");
   ok("upload is namespaced under the owning user", up.key.startsWith(`u/${u1.id}/`));
-  const { data: adminList } = await admin.storage.from(UPLOADS_BUCKET).list(`u/${u1.id}/`, { limit: 100 });
+  const list1 = await admin.storage.from(UPLOADS_BUCKET).list(`u/${u1.id}/`, { limit: 100 });
+  const adminList = assertAdminRead("storage list u1", { data: Array.isArray(list1.data) ? list1.data : null, error: list1.error });
   ok("privileged client can see user1's object (bypasses RLS — admin only)",
-    Array.isArray(adminList) && adminList.some((o: any) => o.name.includes("iso-test.txt")));
-  const { data: u2Space } = await admin.storage.from(UPLOADS_BUCKET).list(`u/${u2.id}/`, { limit: 100 });
+    adminList.some((o: any) => o.name.includes("iso-test.txt")));
+  const list2 = await admin.storage.from(UPLOADS_BUCKET).list(`u/${u2.id}/`, { limit: 100 });
+  // u2's namespace may be empty, so an empty array is valid here; only an ERROR is disqualifying.
+  if (list2.error) { failures++; console.error(`  ✗ admin reference query failed (storage list u2): ${list2.error.message}`); }
   ok("user2's namespace does NOT contain user1's object",
-    !Array.isArray(u2Space) || !u2Space.some((o: any) => o.name.includes("iso-test.txt")));
+    !list2.error && Array.isArray(list2.data) && !list2.data.some((o: any) => o.name.includes("iso-test.txt")));
   const removed = await deleteUserFiles(u1.id);
   ok("deleteUserFiles removed the test object(s)", removed >= 1);
 

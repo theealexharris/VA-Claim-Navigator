@@ -8,18 +8,42 @@
  * Lazy singletons so importing this module never connects or throws at load.
  */
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { getSupabaseConfig } from "./env";
+import { getSupabaseConfig, getPublishableKey } from "./env";
 
 let _admin: SupabaseClient | null = null;
 
-/** Privileged client (secret key). Use ONLY for admin/service operations. */
+/**
+ * Privileged client (secret key). Bypasses RLS — use ONLY for admin/service operations
+ * (user provisioning via auth.admin.*, storage admin, service reads/writes).
+ *
+ * SESSION-FREE AND SHARED: this is a singleton with persistSession/autoRefresh disabled. It must
+ * NEVER be used to sign a customer in (signInWithPassword / verifyOtp / refreshSession) — those
+ * operations store a user session in the GoTrue client's memory and attach that user's JWT to all
+ * subsequent PostgREST calls, which would (a) make privileged reference queries silently run AS that
+ * user (RLS-filtered, often empty) and (b) leak one customer's session into shared admin operations.
+ * Session-creating auth flows use authClient() (a fresh, non-shared publishable-key client) instead.
+ */
 export function adminClient(): SupabaseClient {
   if (_admin) return _admin;
   const { url, secretKey } = getSupabaseConfig();
   _admin = createClient(url, secretKey, {
-    auth: { autoRefreshToken: false, persistSession: false },
+    auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
   });
   return _admin;
+}
+
+/**
+ * Fresh, NON-SHARED client (publishable key) for a SINGLE session-creating auth operation
+ * (sign-in / verify-OTP / refresh). A new instance is returned on every call so one customer's
+ * session can never bleed into another's — and never into the privileged admin client. The
+ * publishable key is RLS-safe; the session is not persisted (tokens are returned to the caller).
+ */
+export function authClient(): SupabaseClient {
+  const { url } = getSupabaseConfig();
+  const publishableKey = getPublishableKey();
+  return createClient(url, publishableKey, {
+    auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
+  });
 }
 
 /**

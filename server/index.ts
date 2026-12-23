@@ -12,7 +12,7 @@ import { exec, type ExecException, type ExecOptions } from "node:child_process";
 import { promisify } from "node:util";
 import { WebhookHandlers } from './webhookHandlers';
 import { TEMP_UPLOAD_DIR } from './constants';
-import { backendProvider, isSupabaseBackend, getSupabaseConfig } from './supabase/env';
+import { backendProvider, isSupabaseBackend, getSupabaseConfig, getPublishableKey } from './supabase/env';
 import { stagingLockEnabled, stagingSiteLock } from './staging-access';
 
 // ─── Required env-var startup guard ─────────────────────────────────────────
@@ -39,7 +39,8 @@ if (missingEnv.length > 0) {
 // silently serve from, or authenticate against, the production Insforge project.
 try {
   if (isSupabaseBackend()) {
-    getSupabaseConfig(); // throws on missing SUPABASE_URL / SUPABASE_SECRET_KEY / SUPABASE_JWKS_URL / DATABASE_URL
+    getSupabaseConfig();   // throws on missing SUPABASE_URL / SUPABASE_SECRET_KEY / SUPABASE_JWKS_URL / DATABASE_URL
+    getPublishableKey();   // required for session-creating auth (runs on a non-shared publishable-key client)
     console.log("[STARTUP] Backend provider: supabase (validated)");
   } else {
     console.log(`[STARTUP] Backend provider: ${backendProvider()}`);
