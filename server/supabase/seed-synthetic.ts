@@ -14,6 +14,7 @@
 import { readFileSync } from "fs";
 import { resolve } from "path";
 import { assertStagingTarget } from "./guards";
+import { preflightReadOnly } from "./preflight";
 import { adminClient } from "./client";
 import { getDb } from "./db";
 import { users, serviceHistory, medicalConditions } from "@shared/schema";
@@ -25,7 +26,8 @@ interface Fixtures {
 }
 
 async function main() {
-  assertStagingTarget(); // fail-closed: staging only
+  const identity = assertStagingTarget(); // fail-closed: staging only
+  await preflightReadOnly(identity);       // read-only verification BEFORE any writes
 
   // Password for ALL synthetic accounts is supplied securely by the owner (never hardcoded,
   // never committed). Enter it via a SecureString in PowerShell (see STAGING-INITIALIZATION.md).

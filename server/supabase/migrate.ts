@@ -12,12 +12,16 @@
  * This script does NOT import customer records or migrate production auth accounts.
  */
 import pg from "pg";
+import { readFileSync } from "fs";
+import { resolve } from "path";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { assertStagingTarget } from "./guards";
+import { preflightReadOnly } from "./preflight";
 
 async function main() {
-  assertStagingTarget(); // throws fail-closed unless confirmed staging
+  const identity = assertStagingTarget(); // throws fail-closed unless confirmed staging
+  await preflightReadOnly(identity);      // read-only verification BEFORE any DDL
 
   const pool = new pg.Pool({
     connectionString: process.env.DATABASE_URL,
@@ -27,7 +31,14 @@ async function main() {
   const db = drizzle(pool);
   console.log("[migrate] applying migrations from ./migrations to the STAGING database …");
   await migrate(db, { migrationsFolder: "./migrations" });
-  console.log("[migrate] done. Synthetic-only; no customer data imported.");
+
+  // Apply RLS + privilege lockdown in the SAME run so tables never exist un-protected.
+  // The SQL file is one atomic transaction (begin/commit): any failure rolls it back.
+  const rlsPath = resolve("migrations/supabase/rls-policies.sql");
+  console.log(`[migrate] applying RLS + privilege policies from ${rlsPath} …`);
+  await pool.query(readFileSync(rlsPath, "utf8"));
+
+  console.log("[migrate] done. Schema + RLS applied. Synthetic-only; no customer data imported.");
   await pool.end();
 }
 

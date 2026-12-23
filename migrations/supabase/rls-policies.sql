@@ -1,45 +1,97 @@
--- VA Claim Navigator — Row-Level Security policies (Supabase Postgres)
--- Apply AFTER migrations, against the STAGING database only.
---   psql "<staging DIRECT connection>" -f migrations/supabase/rls-policies.sql
+-- VA Claim Navigator — Row-Level Security + privilege lockdown (Supabase Postgres)
+-- STAGING ONLY. Idempotent and ATOMIC: the entire script runs in one transaction, so a
+-- failure rolls everything back — no table is ever left with RLS enabled but no policy.
+-- Applied automatically by the migrate runner (server/supabase/migrate.ts) right after the
+-- schema migration, so tables never exist un-protected in a completed run. May also be run
+-- manually:  psql "<staging session-pooler 5432>" -f migrations/supabase/rls-policies.sql
 --
--- Model: users.id == auth.uid(). User-owned tables carry user_id -> users.id.
--- The SECRET key (service role) BYPASSES RLS for admin/service operations.
--- Ordinary per-user requests run under the user's JWT and are confined to their own rows.
+-- Model: users.id == auth.uid(). The SECRET key (service_role) BYPASSES RLS for service ops.
+-- Ordinary requests run under the user's JWT (role=authenticated) and are confined to their
+-- own rows AND their own columns.
 
--- Helper note: Supabase exposes the authenticated user id as auth.uid().
+begin;
 
--- 1) users: a user can see/update only their own row.
+-- ─── users: own-row RLS + COLUMN-LEVEL privilege lockdown ────────────────────
 alter table public.users enable row level security;
-drop policy if exists users_select_own on public.users;
-create policy users_select_own on public.users for select using (id = auth.uid()::text);
-drop policy if exists users_update_own on public.users;
-create policy users_update_own on public.users for update using (id = auth.uid()::text);
 
--- 2) user-owned tables: full CRUD limited to rows where user_id = auth.uid().
+drop policy if exists users_select_own on public.users;
+create policy users_select_own on public.users
+  for select to authenticated using (id = auth.uid()::text);
+
+drop policy if exists users_update_own on public.users;
+create policy users_update_own on public.users
+  for update to authenticated using (id = auth.uid()::text) with check (id = auth.uid()::text);
+-- No INSERT/DELETE policy for authenticated: account provisioning/removal is service-role only.
+
+-- Column-level privilege protection. RLS limits WHICH ROWS; these grants limit WHICH COLUMNS
+-- an authenticated user may modify. Privileged fields (role, subscription_tier, stripe_*,
+-- supplemental_statements_*, password, email, id, created_at) are intentionally NOT granted,
+-- so an ordinary user can NEVER escalate role, change their plan, or alter payment identifiers.
+revoke insert, update, delete on public.users from authenticated;
+grant update (
+  first_name, last_name, phone, address, city, state, zip_code,
+  avatar_url, va_id, va_file_number, ssn, two_factor_enabled, profile_completed
+) on public.users to authenticated;
+
+-- ─── Simple user-owned tables: full CRUD confined to user_id = auth.uid() ─────
 do $$
 declare t text;
 begin
   foreach t in array array[
-    'service_history','medical_conditions','claims','appeals',
-    'lay_statements','buddy_statements','documents','consultations','referrals'
+    'service_history','medical_conditions','claims','consultations'
   ]
   loop
     execute format('alter table public.%I enable row level security;', t);
     execute format('drop policy if exists %I_sel on public.%I;', t, t);
-    execute format('create policy %I_sel on public.%I for select using (user_id = auth.uid()::text);', t, t);
+    execute format('create policy %I_sel on public.%I for select to authenticated using (user_id = auth.uid()::text);', t, t);
     execute format('drop policy if exists %I_ins on public.%I;', t, t);
-    execute format('create policy %I_ins on public.%I for insert with check (user_id = auth.uid()::text);', t, t);
+    execute format('create policy %I_ins on public.%I for insert to authenticated with check (user_id = auth.uid()::text);', t, t);
     execute format('drop policy if exists %I_upd on public.%I;', t, t);
-    execute format('create policy %I_upd on public.%I for update using (user_id = auth.uid()::text);', t, t);
+    execute format('create policy %I_upd on public.%I for update to authenticated using (user_id = auth.uid()::text) with check (user_id = auth.uid()::text);', t, t);
     execute format('drop policy if exists %I_del on public.%I;', t, t);
-    execute format('create policy %I_del on public.%I for delete using (user_id = auth.uid()::text);', t, t);
+    execute format('create policy %I_del on public.%I for delete to authenticated using (user_id = auth.uid()::text);', t, t);
   end loop;
 end $$;
 
--- 3) site_stats: global/aggregate — no per-user policy. With RLS enabled and no
---    policy, ordinary users get NO access; only the service role (secret key) reads/writes it.
-alter table public.site_stats enable row level security;
+-- ─── Child tables with claim_id: own rows AND the claim must belong to the user ─
+-- Prevents a user from attaching a row to ANOTHER user's claim (cross-user claim relationship).
+do $$
+declare t text;
+declare claim_ok text := '(claim_id is null or exists (select 1 from public.claims c where c.id = claim_id and c.user_id = auth.uid()::text))';
+begin
+  foreach t in array array['lay_statements','buddy_statements','documents','appeals']
+  loop
+    execute format('alter table public.%I enable row level security;', t);
+    execute format('drop policy if exists %I_sel on public.%I;', t, t);
+    execute format('create policy %I_sel on public.%I for select to authenticated using (user_id = auth.uid()::text);', t, t);
+    execute format('drop policy if exists %I_ins on public.%I;', t, t);
+    execute format('create policy %I_ins on public.%I for insert to authenticated with check (user_id = auth.uid()::text and %s);', t, t, claim_ok);
+    execute format('drop policy if exists %I_upd on public.%I;', t, t);
+    execute format('create policy %I_upd on public.%I for update to authenticated using (user_id = auth.uid()::text) with check (user_id = auth.uid()::text and %s);', t, t, claim_ok);
+    execute format('drop policy if exists %I_del on public.%I;', t, t);
+    execute format('create policy %I_del on public.%I for delete to authenticated using (user_id = auth.uid()::text);', t, t);
+  end loop;
+end $$;
 
--- 4) Storage (uploads bucket) RLS is configured in the Supabase dashboard / storage schema:
---    restrict objects to the owning user's prefix (name like 'u/' || auth.uid() || '/%').
---    The server uses the secret key for admin storage ops; user-scoped reads use the user JWT.
+-- ─── referrals: owner is referrer_id (NOT user_id). Referred user may read their own. ─
+alter table public.referrals enable row level security;
+drop policy if exists referrals_sel on public.referrals;
+create policy referrals_sel on public.referrals
+  for select to authenticated using (referrer_id = auth.uid()::text or referred_user_id = auth.uid()::text);
+drop policy if exists referrals_ins on public.referrals;
+create policy referrals_ins on public.referrals
+  for insert to authenticated with check (referrer_id = auth.uid()::text);
+drop policy if exists referrals_upd on public.referrals;
+create policy referrals_upd on public.referrals
+  for update to authenticated using (referrer_id = auth.uid()::text) with check (referrer_id = auth.uid()::text);
+drop policy if exists referrals_del on public.referrals;
+create policy referrals_del on public.referrals
+  for delete to authenticated using (referrer_id = auth.uid()::text);
+-- reward_amount / reward_paid_at / status transitions to "rewarded" are service-role concerns;
+-- authenticated updates are already row-scoped to the referrer and cannot touch other users' rows.
+
+-- ─── site_stats: aggregate; RLS on, NO policy -> service role only ────────────
+alter table public.site_stats enable row level security;
+revoke insert, update, delete, select on public.site_stats from authenticated;
+
+commit;

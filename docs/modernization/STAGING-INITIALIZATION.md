@@ -88,11 +88,15 @@ $env:SUPABASE_URL = "https://$projectRef.supabase.co"
 # Build the session-pooler DATABASE_URL in memory (password interpolated, never typed inline):
 $env:DATABASE_URL = "postgresql://postgres.$projectRef`:$dbPw@aws-0-$region.pooler.supabase.com:5432/postgres"
 
-# Fail-closed guard opt-ins:
+# Fail-closed guard opt-ins (STAGING_DB_HOST_ALLOWLIST and STAGING_SUPABASE_PROJECT_REF are REQUIRED):
 $env:MIGRATION_ENV = "staging"
 $env:ALLOW_STAGING_MIGRATION = "true"
-$env:STAGING_DB_HOST_ALLOWLIST = $projectRef   # pins the DB host to YOUR staging project
+$env:STAGING_DB_HOST_ALLOWLIST = $projectRef      # pins the DB host to YOUR staging project
+$env:STAGING_SUPABASE_PROJECT_REF = $projectRef   # positive identity: must match the DB URL
 ```
+The guard now **requires** both and positively verifies the connection (username `postgres.<ref>`,
+host `*.pooler.supabase.com`, port 5432/6543). It also runs a **read-only preflight** (connection +
+TLS + public-table snapshot) before any write.
 These live only in the current PowerShell session's memory. Do not write them to a file. Step 9 clears them.
 
 ## 4. MANDATORY — verify the Supabase staging project identity (required, not optional)
@@ -129,11 +133,14 @@ npm run staging:migrate
 Expected: the baseline migration applies the 11 tables. The guard aborts if Step 3's opt-ins are missing or a
 production marker is detected.
 
-**5b. RLS security policies.** Easiest on Windows — open the Supabase **Dashboard → SQL Editor**, paste the
-full contents of `migrations\supabase\rls-policies.sql`, and **Run**. (These confine every user to rows where
-`user_id = auth.uid()`; `site_stats` is service-role only.) Verify in Dashboard → Authentication → Policies
-that the policies are listed on `users`, `service_history`, `medical_conditions`, `claims`, `appeals`,
-`lay_statements`, `buddy_statements`, `documents`, `referrals`, `consultations`.
+**5b. RLS security policies — applied automatically.** `npm run staging:migrate` now runs
+`migrations\supabase\rls-policies.sql` **in the same step**, as one atomic transaction, so tables are
+never left unprotected. (Policies confine each user to their own rows; `referrals` is scoped by
+`referrer_id`; child tables additionally require the referenced `claim_id` to belong to the same user;
+`users` has **column-level** locks so ordinary users cannot change role/subscription/payment/entitlement
+fields; `site_stats` is service-role only.) **Verify** in Dashboard → Authentication → Policies that policies
+are listed on all app tables. To re-apply manually if ever needed:
+`psql "<staging session-pooler 5432>" -f migrations\supabase\rls-policies.sql`.
 
 **5c. Private uploads bucket.** Supabase **Dashboard → Storage → New bucket** → name exactly **`uploads`** →
 leave **Public unchecked** (private). No extra storage policy is required because the server accesses it with
@@ -187,10 +194,19 @@ npm run test:isolation
 It verifies, against the real staging project:
 - **RLS data isolation (ordinary app path):** signed-in user1 reads only their own rows; user1 **cannot** read
   user2's `users` row; user2 **cannot** read user1's `medical_conditions`.
+- **Privilege escalation blocked:** user1 cannot change its own `role`, `subscription_tier`, or
+  `stripe_customer_id` via a self-update.
+- **Cross-user claim relationship blocked:** user1 cannot attach a lay statement to user2's claim.
 - **Storage namespacing + privileged-client caveat:** an uploaded object is namespaced under its owner; the
   **privileged admin (secret-key) client can see it (it bypasses RLS)** — which is exactly why ordinary routes
   use the user-scoped client, never the admin client; user2's namespace never contains user1's object; and the
   session-end deletion path removes the object.
+
+Also run the offline schema/policy validator (catches RLS column drift) and the guard tests:
+```powershell
+npm run test:rls        # validates rls-policies.sql against the live schema
+npm run test:guards     # fail-closed identity guard
+```
 
 Expected: `ALL PASS — isolation checks`. If any check fails, do **not** proceed to real use; re-apply the RLS
 policies (Step 5b) and re-run.

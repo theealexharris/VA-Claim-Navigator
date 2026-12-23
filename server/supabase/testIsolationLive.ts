@@ -61,14 +61,39 @@ async function main() {
   ok("user2 CANNOT read user1's medical_conditions (RLS blocks cross-user)",
     Array.isArray(crossMed) && crossMed.length === 0);
 
+  // ── A2) Privilege-escalation attempts on own row MUST be blocked (item 3) ───
+  // A user updating their OWN row must not be able to change role/subscription/payment fields.
+  const admin = adminClient();
+  const before = await admin.from("users").select("role, subscription_tier, stripe_customer_id").eq("id", U1.id).maybeSingle();
+  await c1.from("users").update({ role: "admin" }).eq("id", U1.id);
+  await c1.from("users").update({ subscription_tier: "business" }).eq("id", U1.id);
+  await c1.from("users").update({ stripe_customer_id: "cus_hacked" }).eq("id", U1.id);
+  const after = await admin.from("users").select("role, subscription_tier, stripe_customer_id").eq("id", U1.id).maybeSingle();
+  ok("user CANNOT escalate role via self-update", after.data?.role === before.data?.role && after.data?.role !== "admin");
+  ok("user CANNOT change subscription_tier via self-update", after.data?.subscription_tier === before.data?.subscription_tier);
+  ok("user CANNOT set stripe_customer_id via self-update", after.data?.stripe_customer_id === before.data?.stripe_customer_id);
+
+  // ── A3) Cross-user claim relationship MUST be blocked (item 3) ──────────────
+  // user2 creates a claim; user1 must NOT be able to attach a lay_statement to it.
+  const { data: u2Claim } = await c2.from("claims").insert({ user_id: U2.id, condition_name: "iso-test-claim" }).select("id").maybeSingle();
+  if (u2Claim?.id) {
+    const attach = await c1.from("lay_statements").insert({
+      user_id: U1.id, claim_id: u2Claim.id, title: "x", content: "y",
+    }).select("id");
+    const blocked = !!attach.error || !attach.data || attach.data.length === 0;
+    ok("user1 CANNOT attach a lay_statement to user2's claim (cross-user claim)", blocked);
+    await admin.from("claims").delete().eq("id", u2Claim.id); // cleanup
+  } else {
+    ok("could create user2 claim for cross-user test", false);
+  }
+
   // ── B) Storage namespacing + privileged-client caveat ───────────────────────
   const buf = Buffer.from("synthetic evidence for isolation test");
   const up = await uploadUserFile(U1.id, "iso-test.txt", buf, "text/plain");
   ok("upload is namespaced under the owning user", up.key.startsWith(`u/${U1.id}/`));
 
   // The privileged admin client bypasses RLS and CAN list user1's objects — documents WHY the
-  // ordinary routes must use the user client, not this one.
-  const admin = adminClient();
+  // ordinary routes must use the user client, not this one. (admin declared above.)
   const { data: adminList } = await admin.storage.from(UPLOADS_BUCKET).list(`u/${U1.id}/`, { limit: 100 });
   ok("privileged client can see user1's object (bypasses RLS — admin/service only)",
     Array.isArray(adminList) && adminList.some((o: any) => o.name.includes("iso-test.txt")));

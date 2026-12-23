@@ -28,6 +28,19 @@ function userPayloadToSnakeCase(payload: Record<string, any>): Record<string, an
   return out;
 }
 
+// Columns an ordinary (user-token) request must never be able to set/modify. Mirrors the
+// column-level GRANTs in migrations/supabase/rls-policies.sql (defense in depth at the app layer).
+const PRIVILEGED_USER_COLUMNS = new Set([
+  'role', 'subscription_tier', 'stripe_customer_id', 'stripe_subscription_id',
+  'supplemental_statements_used', 'supplemental_statements_allowed',
+  'password', 'email', 'id', 'created_at',
+]);
+function stripPrivilegedUserColumns(row: Record<string, any>): Record<string, any> {
+  const out: Record<string, any> = {};
+  for (const [k, v] of Object.entries(row)) if (!PRIVILEGED_USER_COLUMNS.has(k)) out[k] = v;
+  return out;
+}
+
 /**
  * Supabase Storage Service
  * Implements IStorage using supabase-js (PostgREST) — user JWT client enforces RLS isolation. 
@@ -76,7 +89,11 @@ export class SupabaseStorageService implements IStorage {
 
   async updateUser(id: string, user: Partial<any>, accessToken?: string): Promise<any> {
     // The users table uses snake_case columns; PostgREST errors if camelCase keys are sent.
-    const updates = userPayloadToSnakeCase(typeof user === 'object' && user !== null ? user : {});
+    let updates = userPayloadToSnakeCase(typeof user === 'object' && user !== null ? user : {});
+    // Defense in depth: when a request carries a user token (self-service profile update), strip
+    // privileged fields so role/subscription/payment/entitlement columns can never be escalated.
+    // Service-role callers (no token — e.g. Stripe webhook, provisioning) may set them.
+    if (accessToken) updates = stripPrivilegedUserColumns(updates);
     if (Object.keys(updates).length === 0) return this.getUser(id, accessToken);
     const { data, error } = await this.getClient(accessToken)
       .from('users')
@@ -517,7 +534,9 @@ export class SupabaseStorageService implements IStorage {
     }
     // Optimistic locking: only update if supplemental_statements_used hasn't changed since we read it.
     // This prevents two simultaneous requests from both passing the quota check (race condition).
-    const { data, error } = await this.getClient(accessToken)
+    // Entitlement columns are service-authoritative (column-locked from authenticated), so this
+    // write uses the admin client, never the user token — a user cannot inflate their own quota.
+    const { data, error } = await adminClient()
       .from('users')
       .update({ supplemental_statements_used: status.used + 1 })
       .eq('id', userId)
@@ -534,9 +553,10 @@ export class SupabaseStorageService implements IStorage {
   }
 
   async incrementSupplementalAllowed(userId: string, amount: number, accessToken?: string): Promise<void> {
-    // Optimistic locking: read current value then conditionally update to prevent double-grants
+    // Optimistic locking: read current value then conditionally update to prevent double-grants.
+    // Service-authoritative entitlement write (column-locked from authenticated) — admin client only.
     const status = await this.getSupplementalStatus(userId, accessToken);
-    const { error } = await this.getClient(accessToken)
+    const { error } = await adminClient()
       .from('users')
       .update({ supplemental_statements_allowed: status.allowed + amount })
       .eq('id', userId)
