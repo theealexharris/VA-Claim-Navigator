@@ -1,0 +1,40 @@
+{
+  "_note": "SYNTHETIC test data only — no real veterans or customer records. For staging seeding.",
+  "users": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "email": "synthetic.tester1@example.test",
+      "firstName": "Synthetic",
+      "lastName": "TesterOne",
+      "state": "TX",
+      "ssn": "XXX-XX-0001",
+      "profileCompleted": true
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000002",
+      "email": "synthetic.tester2@example.test",
+      "firstName": "Synthetic",
+      "lastName": "TesterTwo",
+      "state": "CA",
+      "ssn": "XXX-XX-0002",
+      "profileCompleted": false
+    }
+  ],
+  "serviceHistory": [
+    {
+      "userId": "00000000-0000-4000-8000-000000000001",
+      "branch": "Army",
+      "component": "Active Duty",
+      "dateEntered": "2001-06-01",
+      "dateSeparated": "2009-06-01",
+      "mos": "11B"
+    }
+  ],
+  "medicalConditions": [
+    {
+      "userId": "00000000-0000-4000-8000-000000000001",
+      "conditionName": "Tinnitus (synthetic sample)",
+      "provider": "Synthetic VA Clinic"
+    }
+  ]
+}
