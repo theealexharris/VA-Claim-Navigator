@@ -271,6 +271,7 @@ Also run the offline schema/policy validator and the guard/atomic tests:
 npm run test:rls        # validates rls-policies.sql against the live schema (incl. referral column locks)
 npm run test:guards     # fail-closed, component-based identity guard
 npm run test:atomic     # atomic schema+RLS transaction (failure-injection: RLS failure => full rollback)
+npm run test:perms      # permission-repair extraction + grant-block shape (no stray SQL leaks)
 ```
 
 Expected: `ALL PASS`. If any check fails, do **not** proceed to real use; re-apply the RLS policies

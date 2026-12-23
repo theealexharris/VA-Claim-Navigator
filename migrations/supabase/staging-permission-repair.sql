@@ -23,7 +23,14 @@ group by grantee, table_name order by grantee, table_name;
 
 begin;
 
--- __GRANTS_BEGIN__  (single source of truth; the guarded runner executes exactly this block)
+-- (single source of truth; the guarded runner executes exactly the lines between the markers)
+-- __GRANTS_BEGIN__
+-- Strip inherited/default privileges we never want. New Supabase/Postgres schemas grant
+-- REFERENCES/TRIGGER/TRUNCATE (and more) to PUBLIC and the API roles by default; remove them so
+-- only the explicit least-privilege grants below remain. Revoke PUBLIC explicitly (not just anon).
+revoke all on all tables in schema public from public;
+revoke all on all tables in schema public from anon;
+revoke references, trigger, truncate on all tables in schema public from authenticated;
 
 -- Schema usage: required for any Data API access. service_role + authenticated only (NOT anon).
 grant usage on schema public to service_role;

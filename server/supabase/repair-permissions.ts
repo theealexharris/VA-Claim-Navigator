@@ -22,21 +22,73 @@ import { preflightReadOnly } from "./preflight";
 const DIAG_SQL = `
   select grantee, table_name, string_agg(privilege_type, ',' order by privilege_type) as privs
   from information_schema.role_table_grants
-  where table_schema = 'public' and grantee in ('service_role','authenticated','anon')
+  where table_schema = 'public' and grantee in ('service_role','authenticated','anon','PUBLIC')
   group by grantee, table_name order by grantee, table_name
 `;
 
+// Effective privileges (resolves inherited/PUBLIC grants, which role_table_grants does not).
+const EFFECTIVE_SQL = `
+  select r.rolname as role, t.rel as table_name, t.priv,
+         has_table_privilege(r.rolname, 'public.'||t.rel, t.priv) as allowed
+  from (values ('service_role'),('authenticated'),('anon')) r(rolname)
+  cross join (values
+    ('users','SELECT'),('users','INSERT'),('users','UPDATE'),('users','DELETE'),
+    ('service_history','SELECT'),('service_history','INSERT'),
+    ('referrals','SELECT'),('referrals','DELETE'),('referrals','TRUNCATE'),
+    ('site_stats','SELECT'),
+    ('documents','SELECT'),('documents','TRIGGER'),('documents','REFERENCES')
+  ) t(rel, priv)
+  order by r.rolname, t.rel, t.priv
+`;
+
+// Column-level grants on the privilege-restricted tables (confirms column locks survive the repair).
+const COLUMN_SQL = `
+  select grantee, table_name, column_name, privilege_type
+  from information_schema.role_column_grants
+  where table_schema = 'public' and grantee in ('authenticated')
+    and table_name in ('users','referrals')
+  order by table_name, privilege_type, column_name
+`;
+
+export function extractGrantsBlock(sql: string): string {
+  // Capture only the lines BETWEEN the marker lines. The `.*` consumes any trailing text on the
+  // BEGIN marker line (e.g. an inline comment) so it can never leak into the executed SQL — the
+  // original bug fed "(single source of truth...)" to Postgres because the capture started
+  // mid-comment-line. We also drop whole-line SQL comments defensively.
+  const m = sql.match(/^[^\n]*__GRANTS_BEGIN__[^\n]*\n([\s\S]*?)\n[^\n]*__GRANTS_END__/m);
+  if (!m) throw new Error("[repair] Could not locate __GRANTS_BEGIN__/__GRANTS_END__ block.");
+  const block = m[1]
+    .split("\n")
+    .filter((line) => !/^\s*--/.test(line)) // strip comment-only lines
+    .join("\n")
+    .trim();
+  if (!/^(grant|revoke|alter)\b/i.test(block)) {
+    throw new Error(`[repair] Extracted grants block does not begin with a GRANT/REVOKE/ALTER statement: "${block.slice(0, 40)}"`);
+  }
+  return block;
+}
+
 function grantsBlock(): string {
   const sql = readFileSync(resolve("migrations/supabase/staging-permission-repair.sql"), "utf8");
-  const m = sql.match(/-- __GRANTS_BEGIN__([\s\S]*?)-- __GRANTS_END__/);
-  if (!m) throw new Error("[repair] Could not locate __GRANTS_BEGIN__/__GRANTS_END__ block.");
-  return m[1].trim();
+  return extractGrantsBlock(sql);
 }
 
 async function diag(client: pg.PoolClient, phase: string) {
   const { rows } = await client.query(DIAG_SQL);
-  console.log(`\n=== privilege diagnostics (${phase}) — ${rows.length} grant rows ===`);
-  for (const r of rows) console.log(`  ${r.grantee.padEnd(14)} ${String(r.table_name).padEnd(20)} ${r.privs}`);
+  console.log(`\n=== privilege diagnostics (${phase}) — ${rows.length} direct grant rows ===`);
+  for (const r of rows) console.log(`  ${String(r.grantee).padEnd(14)} ${String(r.table_name).padEnd(20)} ${r.privs}`);
+
+  const eff = await client.query(EFFECTIVE_SQL);
+  console.log(`  -- effective privileges (has_table_privilege; resolves inherited/PUBLIC) --`);
+  for (const r of eff.rows) {
+    console.log(`  ${String(r.role).padEnd(14)} ${String(r.table_name).padEnd(16)} ${String(r.priv).padEnd(10)} ${r.allowed ? "ALLOW" : "deny"}`);
+  }
+
+  const cols = await client.query(COLUMN_SQL);
+  console.log(`  -- authenticated column grants on users/referrals (${cols.rows.length}) --`);
+  for (const r of cols.rows) {
+    console.log(`  ${String(r.table_name).padEnd(12)} ${String(r.privilege_type).padEnd(8)} ${r.column_name}`);
+  }
 }
 
 async function main() {
@@ -65,4 +117,8 @@ async function main() {
   }
 }
 
-main().catch((e) => { console.error(String(e?.message || e)); process.exit(1); });
+// Only execute when run directly (npm run staging:repair-perms), not when imported by tests.
+const invokedDirectly = !!process.argv[1] && import.meta.url === `file://${process.argv[1]}`;
+if (invokedDirectly) {
+  main().catch((e) => { console.error(String(e?.message || e)); process.exit(1); });
+}

@@ -15,6 +15,12 @@ begin;
 -- RLS gates rows, but the PostgREST roles still need table-level privileges. Without these, every
 -- API query fails with "permission denied" — including service_role admin reads. Least-privilege:
 -- service_role (secret key) gets full admin; authenticated gets only what the app needs; anon none.
+-- First strip inherited/default privileges (PUBLIC + API roles get REFERENCES/TRIGGER/TRUNCATE etc.
+-- by default) so only the explicit least-privilege grants below remain.
+revoke all on all tables in schema public from public;
+revoke all on all tables in schema public from anon;
+revoke references, trigger, truncate on all tables in schema public from authenticated;
+
 grant usage on schema public to service_role;
 grant usage on schema public to authenticated;
 
