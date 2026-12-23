@@ -1,5 +1,6 @@
 import { useEffect } from "react";
-import { Switch, Route } from "wouter";
+import { Switch, Route, Router as WouterRouter } from "wouter";
+import { useHashLocation } from "wouter/use-hash-location";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
@@ -208,7 +209,13 @@ function App() {
         <TooltipProvider>
           <a href="#main-content" className="skip-link">Skip to main content</a>
           <Toaster />
-          <Router />
+          {import.meta.env.VITE_HASH_ROUTER === "1" ? (
+            <WouterRouter hook={useHashLocation}>
+              <Router />
+            </WouterRouter>
+          ) : (
+            <Router />
+          )}
         </TooltipProvider>
       </AuthProvider>
     </QueryClientProvider>
