@@ -65,6 +65,20 @@ function stripPrivilegedReferralInsert(row: Record<string, any>): Record<string,
   return out;
 }
 
+// PostgREST returns snake_case columns, but the routes and client were built against the Insforge
+// adapter's camelCase shape (e.g. routes compare `document.userId`). Map read results back to camelCase
+// so provider parity holds — otherwise `existing.userId` is undefined and ownership checks mis-fire.
+export function rowToCamel<T extends Record<string, any>>(row: T | null | undefined): any {
+  if (!row || typeof row !== 'object') return row ?? undefined;
+  const out: Record<string, any> = {};
+  for (const [k, v] of Object.entries(row)) {
+    const camel = k.replace(/_([a-z0-9])/g, (_m, c) => String(c).toUpperCase());
+    out[camel] = v;
+  }
+  return out;
+}
+const rowsToCamel = (rows: any[] | null | undefined): any[] => Array.isArray(rows) ? rows.map(rowToCamel) : [];
+
 /**
  * Supabase Storage Service
  * Implements IStorage using supabase-js (PostgREST) — user JWT client enforces RLS isolation. 
@@ -260,7 +274,8 @@ export class SupabaseStorageService implements IStorage {
       .maybeSingle();
 
     if (error) return undefined;
-    return data || undefined;
+    // camelCase so the claim-scoped document route's ownership check (claim.userId) works.
+    return rowToCamel(data);
   }
 
   async createClaim(claim: any, accessToken?: string): Promise<any> {
@@ -436,7 +451,7 @@ export class SupabaseStorageService implements IStorage {
       .order('uploaded_at', { ascending: false });
 
     if (error) return [];
-    return data || [];
+    return rowsToCamel(data);
   }
 
   async getDocumentById(id: string, accessToken?: string): Promise<any> {
@@ -447,7 +462,7 @@ export class SupabaseStorageService implements IStorage {
       .maybeSingle();
 
     if (error) return undefined;
-    return data || undefined;
+    return rowToCamel(data);
   }
 
   async getDocumentsByClaim(claimId: string, accessToken?: string): Promise<any[]> {
@@ -458,7 +473,7 @@ export class SupabaseStorageService implements IStorage {
       .order('uploaded_at', { ascending: false });
 
     if (error) return [];
-    return data || [];
+    return rowsToCamel(data);
   }
 
   async createDocument(document: any, accessToken?: string): Promise<any> {
@@ -469,7 +484,7 @@ export class SupabaseStorageService implements IStorage {
       .single();
 
     if (error) throw new Error(`Failed to create document: ${error.message}`);
-    return data;
+    return rowToCamel(data);
   }
 
   async deleteDocument(id: string, accessToken?: string): Promise<void> {
