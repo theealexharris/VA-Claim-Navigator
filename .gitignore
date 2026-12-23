@@ -12,3 +12,4 @@ vite.config.ts.*
 *.env.local
 temp-uploads
 tmp/
+docs/modernization/design/screens/
