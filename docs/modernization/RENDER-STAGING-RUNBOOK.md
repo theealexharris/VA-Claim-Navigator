@@ -64,12 +64,20 @@
 
 See `.env.staging.example` in the repo for the full name list (no secrets).
 
-## 6) Isolated Insforge staging backend (your Insforge dashboard actions)
-1. Create a **separate Insforge project** (e.g., `vcn-staging`) — **do not** reuse the production project.
-2. Do **not** import or connect production data; seed **synthetic** records only.
-3. Copy its **project URL** → `INSFORGE_API_BASE_URL`, and its **anon key** → `INSFORGE_ANON_KEY`, into the
-   Render staging service's env store.
-4. Confirm your Insforge plan allows a second project; if a paid tier is needed, that's your decision.
+## 6) Isolated staging backend — updated for the Insforge hosted sunset (2027-03-31)
+**Do not create another paid hosted Insforge project for staging.** Instead, use an isolated backend seeded
+with **synthetic data only**, chosen to also de-risk the shutdown (see `BACKEND-MIGRATION-RECOMMENDATION.md`):
+- **Preferred:** stand up a **self-hosted Insforge (Docker)** instance (Apache-2.0) and point staging at it —
+  near-zero code change, and it doubles as the migration bridge.
+- **Alternative:** a **Supabase free project** (synthetic data) behind the adapter seam, if you want to pilot
+  the managed target.
+- If you still prefer a hosted Insforge staging project, confirm its remaining service availability first and
+  authorize it explicitly.
+
+Then set staging env vars (synthetic backend only — never production):
+- `INSFORGE_API_BASE_URL` → your self-hosted/synthetic instance URL
+- `INSFORGE_ANON_KEY` → that instance's key
+- Seed **synthetic** records only; never import or connect production data.
 
 ## 7) Preventing production bleed-through (checklist)
 - [ ] `INSFORGE_API_BASE_URL` + `INSFORGE_ANON_KEY` are the **staging** project's (not production's).
