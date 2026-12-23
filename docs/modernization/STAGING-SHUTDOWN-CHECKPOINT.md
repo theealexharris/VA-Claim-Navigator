@@ -9,11 +9,27 @@
 - **Supabase staging project ref:** `rtjzjlpbrvzfnnhbqyej` (synthetic data only).
 - **Done on staging:** 11 tables migrated (atomic schema+RLS), RLS enabled on all 11, private
   `uploads` bucket created, two synthetic Auth accounts seeded (auth.id == public.users.id).
+- **Verified by owner:**
+  - **Data API permission repair** (`npm run staging:repair-perms`) — **SUCCESSFUL**.
+  - **Live customer-isolation suite** (`npm run test:isolation`) — **ALL PASS**.
+  - Client build, local Supabase server startup, owner-only staging lock, both synthetic users
+    authenticating through the real app — all SUCCESSFUL.
 - **Pending (owner to confirm):**
-  - **Data API permission repair** (`npm run staging:repair-perms`) — corrected in code but **not yet
-    confirmed as successfully executed against staging**. Awaiting owner verification.
-  - Live `npm run test:isolation` and `npm run test:docs` re-run after the repair succeeds.
+  - **Live document-isolation suite** (`npm run test:docs`): the endpoint mismatch is fixed
+    (`/api/uploads/request-url`), plus fail-closed Supabase upload + full response-contract and
+    ownership assertions. Awaiting a clean owner re-run.
   - Go/no-go staging readiness sign-off.
+
+## External integrations — INACTIVE in staging (verified)
+All gated off; staging sets none of the activating credentials:
+- **Stripe:** requires `STRIPE_SECRET_KEY`/`STRIPE_PUBLISHABLE_KEY`/`STRIPE_WEBHOOK_SECRET` — unset.
+- **GoHighLevel:** `isGhlEnabled()` requires `GHL_ENABLED="true"` + `GHL_API_KEY` + `GHL_LOCATION_ID` — unset.
+- **Email:** Supabase `createUser({ email_confirm: true })` provisions confirmed accounts WITHOUT
+  sending mail; no SMTP/transactional email is configured.
+- **AI engine:** routed through the Insforge client, which is unconfigured under
+  `BACKEND_PROVIDER=supabase`, so no external AI calls occur in staging.
+- **Analytics (GA/Meta pixel):** build-time `VITE_*` analytics keys unset; pixel hosts are also
+  blocked by the environment proxy.
 
 ## Render configuration (preserve — names only, set values in Render's secret store)
 Runtime web service (staging), Health Check Path `/healthz`, branch = dev branch above:

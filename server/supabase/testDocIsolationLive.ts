@@ -81,27 +81,41 @@ async function main() {
   const u2 = await login(EMAIL2, password);
 
   // ── Upload via the real endpoint (u1) ───────────────────────────────────────
-  const urlRes = await api("POST", "/api/storage/upload-url", { token: u1.token, json: { name: "doc-iso.txt", size: 20, contentType: "text/plain" } });
-  must("upload-url returns 200", urlRes.status === 200 && typeof urlRes.body?.uploadURL === "string");
+  // Correct route is POST /api/uploads/request-url -> { uploadURL, objectPath, metadata }.
+  const urlRes = await api("POST", "/api/uploads/request-url", { token: u1.token, json: { name: "doc-iso.txt", size: 20, contentType: "text/plain" } });
+  must(`request-url returns 200 (got ${urlRes.status})`, urlRes.status === 200);
+  must("request-url response contract { uploadURL, objectPath, metadata }",
+    typeof urlRes.body?.uploadURL === "string" && typeof urlRes.body?.objectPath === "string" && !!urlRes.body?.metadata);
+
+  // A Supabase upload FAILURE must not masquerade as success: a bogus token must be rejected
+  // (401), never return success:true — otherwise the file would persist only on unguarded temp disk.
+  const putBad = await api("PUT", urlRes.body.uploadURL, { token: "invalid.jwt.token", body: Buffer.from("x"), contentType: "text/plain" });
+  must(`PUT with invalid token is rejected, not masqueraded as success (got ${putBad.status})`,
+    putBad.status === 401 && putBad.body?.success !== true);
+
   const putRes = await api("PUT", urlRes.body.uploadURL, { token: u1.token, body: Buffer.from("doc isolation body"), contentType: "text/plain" });
-  must("PUT upload returns 200", putRes.status === 200);
+  must(`PUT upload returns 200 (got ${putRes.status})`, putRes.status === 200);
+  must("PUT response contract { success:true, key, objectPath, fileId }",
+    putRes.body?.success === true && typeof putRes.body?.key === "string" && typeof putRes.body?.objectPath === "string" && typeof putRes.body?.fileId === "string");
   const key: string = putRes.body?.key || "";
   must("upload returned a namespaced object key for u1", key.startsWith(`u/${u1.id}/`));
+  must("returned objectPath points at the namespaced (ownership-checked) key",
+    putRes.body?.objectPath === `/objects/${key}`);
 
   // ── Download via /objects (real endpoint) ───────────────────────────────────
   const dl1 = await api("GET", `/objects/${key}`, { token: u1.token });
-  ok("owner (u1) can download own object (200)", dl1.status === 200);
+  ok(`owner (u1) can download own object (200, got ${dl1.status})`, dl1.status === 200);
   const dlCross = await api("GET", `/objects/${key}`, { token: u2.token });
-  ok("other user (u2) CANNOT download u1's object (403)", dlCross.status === 403);
+  ok(`other user (u2) CANNOT download u1's object (403, got ${dlCross.status})`, dlCross.status === 403);
   const dlAnon = await api("GET", `/objects/${key}`);
-  ok("unauthenticated download of a namespaced object is denied (401)", dlAnon.status === 401);
+  ok(`unauthenticated download of a namespaced object is denied (401, got ${dlAnon.status})`, dlAnon.status === 401);
 
   // ── Listing + deletion via /api/documents (real endpoints) ──────────────────
   const d1 = await insertDocRow(u1.token, u1.id, "u1-doc.txt");
   const d2 = await insertDocRow(u2.token, u2.id, "u2-doc.txt");
 
   const list1 = await api("GET", "/api/documents", { token: u1.token });
-  ok("u1 list returns 200", list1.status === 200);
+  ok(`u1 list returns 200 (got ${list1.status})`, list1.status === 200);
   ok("u1 list INCLUDES own document", Array.isArray(list1.body) && list1.body.some((d: any) => d.id === d1));
   ok("u1 list EXCLUDES user2's document", Array.isArray(list1.body) && !list1.body.some((d: any) => d.id === d2));
 
@@ -109,12 +123,12 @@ async function main() {
   ok("u2 list EXCLUDES user1's document", Array.isArray(list2.body) && !list2.body.some((d: any) => d.id === d1));
 
   const delCross = await api("DELETE", `/api/documents/${d1}`, { token: u2.token });
-  ok("u2 CANNOT delete u1's document (404)", delCross.status === 404);
+  ok(`u2 CANNOT delete u1's document (404, got ${delCross.status})`, delCross.status === 404);
   const stillThere = await api("GET", "/api/documents", { token: u1.token });
   ok("u1's document still present after cross-user delete attempt", Array.isArray(stillThere.body) && stillThere.body.some((d: any) => d.id === d1));
 
   const delOwn = await api("DELETE", `/api/documents/${d1}`, { token: u1.token });
-  ok("u1 CAN delete own document (200)", delOwn.status === 200);
+  ok(`u1 CAN delete own document (200, got ${delOwn.status})`, delOwn.status === 200);
 
   // Cleanup
   const admin = adminClient();

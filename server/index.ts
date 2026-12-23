@@ -471,23 +471,36 @@ app.put(
       console.log(`[FILE UPLOAD] Saved ${(fileSize / (1024 * 1024)).toFixed(1)}MB to ${tempFileName}`);
 
       let uploadResult: any;
+      // Download path returned to the client. For a successful Supabase persist this becomes the
+      // user-namespaced key so the /objects serve route enforces ownership on retrieval.
+      let responseObjectPath = `/objects/${storagePath}`;
       if (accessToken) {
-        try {
-          const fileBuffer = await fs.promises.readFile(serverFilePath);
-          if (isSupabaseBackend()) {
-            // Supabase path: verify the token, then store under the user's namespace in the
-            // Supabase `uploads` bucket. NEVER touch Insforge when Supabase is selected.
-            const { verifySupabaseToken } = await import('./supabase/auth');
-            const session = await verifySupabaseToken(accessToken);
-            if (session) {
-              const { uploadUserFile } = await import('./supabase/storage');
-              const filename = storagePath.replace(/\//g, '_');
-              const r = await uploadUserFile(session.user.id, filename, fileBuffer, contentType);
-              uploadResult = { key: r.key };
-            } else {
-              console.warn('[FILE UPLOAD] Supabase token invalid; file kept on temp disk only.');
-            }
-          } else {
+        const fileBuffer = await fs.promises.readFile(serverFilePath);
+        if (isSupabaseBackend()) {
+          // Supabase path: verify the token, then store under the user's namespace in the Supabase
+          // `uploads` bucket. NEVER touch Insforge when Supabase is selected. FAIL CLOSED — a token
+          // failure or a storage error must NOT masquerade as a successful persistent upload (which
+          // would leave the file only on local temp disk, served without per-user ownership checks).
+          const { verifySupabaseToken } = await import('./supabase/auth');
+          const session = await verifySupabaseToken(accessToken);
+          if (!session) {
+            try { fs.unlinkSync(serverFilePath); } catch {}
+            return res.status(401).json({ error: 'Unauthorized' });
+          }
+          try {
+            const { uploadUserFile } = await import('./supabase/storage');
+            const filename = storagePath.replace(/\//g, '_');
+            const r = await uploadUserFile(session.user.id, filename, fileBuffer, contentType);
+            uploadResult = { key: r.key };
+            responseObjectPath = `/objects/${r.key}`; // namespaced -> ownership-enforced on download
+          } catch (sdkErr: any) {
+            console.error('[FILE UPLOAD] Supabase storage upload failed:', sdkErr?.message);
+            try { fs.unlinkSync(serverFilePath); } catch {}
+            return res.status(502).json({ error: 'Persistent storage upload failed' });
+          }
+        } else {
+          // Insforge path (production) — unchanged, incl. its local-temp fallback on SDK failure.
+          try {
             const blob = new Blob([fileBuffer], { type: contentType });
             const { getAuthenticatedClient } = await import('./insforge');
             const client = getAuthenticatedClient(accessToken);
@@ -507,9 +520,9 @@ app.put(
             } else {
               uploadResult = result.data;
             }
+          } catch (sdkErr: any) {
+            console.warn('[FILE UPLOAD] Object storage unavailable, using local file:', sdkErr.message);
           }
-        } catch (sdkErr: any) {
-          console.warn('[FILE UPLOAD] Object storage unavailable, using local file:', sdkErr.message);
         }
       }
       // When no auth: file is in temp; serverFilePath used for AI analysis. Evidence persists in client state.
@@ -520,7 +533,7 @@ app.put(
         success: true,
         url: uploadResult?.url,
         key: uploadResult?.key,
-        objectPath: `/objects/${storagePath}`,
+        objectPath: responseObjectPath,
         fileId,
       });
     } catch (error: any) {
