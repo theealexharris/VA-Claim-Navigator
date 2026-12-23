@@ -9,6 +9,7 @@ import {
 } from "./auth-provider";
 import { getStorage } from "./storage-provider";
 import { isSupabaseBackend } from "./supabase/env";
+import { isRegistrationAllowed, registrationMode } from "./staging-access";
 import * as affiliateStore from "./affiliateStore";
 import { sendMail } from "./mailer";
 import { registerNarrativeRoutes } from "./documents/narrativeRoutes";
@@ -243,6 +244,8 @@ export async function registerRoutes(
 
   // Auth config check – use same validation as insforge client (trimmed key, no placeholder)
   function getAuthConfigError(): string | null {
+    // Supabase provider: configuration is validated fail-closed at startup; no Insforge key needed.
+    if (isSupabaseBackend()) return null;
     if (!isInsforgeAnonKeyConfigured()) {
       return "Auth is not configured. Add INSFORGE_ANON_KEY to your .env (get it from your Insforge project dashboard) and restart the server.";
     }
@@ -284,6 +287,12 @@ export async function registerRoutes(
       }
       if (password.length < 6) {
         return res.status(400).json({ message: "Password must be at least 6 characters" });
+      }
+
+      // Public-registration policy (staging locks this down; production default is "open").
+      if (!isRegistrationAllowed(email)) {
+        console.warn(`[REGISTER] Blocked by PUBLIC_REGISTRATION policy (${registrationMode()})`);
+        return res.status(403).json({ message: "Registration is not available." });
       }
 
       const fullName = `${firstName} ${lastName}`.trim() || undefined;

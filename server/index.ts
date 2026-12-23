@@ -13,6 +13,7 @@ import { promisify } from "node:util";
 import { WebhookHandlers } from './webhookHandlers';
 import { TEMP_UPLOAD_DIR } from './constants';
 import { backendProvider, isSupabaseBackend, getSupabaseConfig } from './supabase/env';
+import { stagingLockEnabled, stagingSiteLock } from './staging-access';
 
 // ─── Required env-var startup guard ─────────────────────────────────────────
 // SESSION_SECRET is required in production. DATABASE_URL is intentionally NOT required:
@@ -327,6 +328,14 @@ app.get("/healthz", (_req, res) => {
 app.head("/healthz", (_req, res) => {
   res.status(200).end();
 });
+
+// ─── Owner-only staging site lock (HTTP Basic Auth) ─────────────────────────
+// Inert unless STAGING_LOCK_USER/STAGING_LOCK_PASSWORD are set (production leaves them
+// unset). Registered AFTER /healthz so Render's probe stays reachable.
+if (stagingLockEnabled()) {
+  app.use(stagingSiteLock());
+  console.log("[STARTUP] Owner-only staging site lock: ENABLED");
+}
 
 // ─── Stripe webhook (MUST be before express.json()) ─────────────────────────
 app.post(
