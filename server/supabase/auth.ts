@@ -37,9 +37,8 @@ function bearer(req: Request): string | null {
   return t || null;
 }
 
-/** Verify a Supabase access token. Returns null on any failure (expired/invalid). */
-export async function getSupabaseSession(req: Request): Promise<SupabaseSession | null> {
-  const token = bearer(req);
+/** Verify a bare Supabase access token (signature/issuer/audience/exp). Null on any failure. */
+export async function verifySupabaseToken(token: string): Promise<SupabaseSession | null> {
   if (!token) return null;
   try {
     const { url } = getSupabaseConfig();
@@ -67,6 +66,13 @@ export async function getSupabaseSession(req: Request): Promise<SupabaseSession 
     }
     return null;
   }
+}
+
+/** Verify a Supabase access token from the request. Returns null on any failure (expired/invalid). */
+export async function getSupabaseSession(req: Request): Promise<SupabaseSession | null> {
+  const token = bearer(req);
+  if (!token) return null;
+  return verifySupabaseToken(token);
 }
 
 /** Require a valid Supabase session. 401 when absent/invalid. */

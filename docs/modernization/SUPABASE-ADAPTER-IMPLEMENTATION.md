@@ -1,5 +1,23 @@
 # VA Claim Navigator — Supabase Adapter Implementation Summary
 
+> **UPDATE (route wiring complete).** `BACKEND_PROVIDER=supabase` now actually routes auth
+> middleware, auth operations (register/login/logout/verify/refresh), the data layer, file uploads, and the
+> object-serve path through Supabase. The Insforge path remains the default and is unchanged. Startup is
+> **fail-closed**: an invalid Supabase config exits in production and never falls back to Insforge. A public
+> **`/healthz`** readiness endpoint was added. `server/insforge.ts` no longer requires a key at import under
+> the Supabase provider, so staging boots with **zero Insforge credentials**.
+>
+> **Verified (offline, no DB/network):** `tsc` 0 errors; client build OK; `test:providers` 11/11;
+> `test:guards` 8/8; regulatory + document suites pass; boot (A) supabase+no-config → exit 1 with the
+> Supabase fail-closed message; boot (B) supabase+dummy-config+no-Insforge-key → boots, `/healthz` 200,
+> `/api/auth/me` 401. **Customer isolation fix:** `userClient` never uses the secret key as apikey (would
+> bypass RLS); ordinary routes pass the user JWT → RLS enforced.
+>
+> **Verified Render config table, health-check path (`/healthz`), build/start commands:** see
+> "Render Web Service — complete configuration" in the prior turn and `RENDER-STAGING-RUNBOOK.md`; the only
+> change is the **Health Check Path = `/healthz`**.
+
+
 **Phase:** backend adapter implemented on the dev branch (additive, provider-gated). **No migration/seed run;
 no production change; no merge/deploy.** Awaiting owner confirmation that the isolated staging env is securely
 configured before any DB migration.

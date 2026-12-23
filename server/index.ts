@@ -12,6 +12,7 @@ import { exec, type ExecException, type ExecOptions } from "node:child_process";
 import { promisify } from "node:util";
 import { WebhookHandlers } from './webhookHandlers';
 import { TEMP_UPLOAD_DIR } from './constants';
+import { backendProvider, isSupabaseBackend, getSupabaseConfig } from './supabase/env';
 
 // ─── Required env-var startup guard ─────────────────────────────────────────
 // SESSION_SECRET is required in production. DATABASE_URL is intentionally NOT required:
@@ -28,6 +29,25 @@ if (missingEnv.length > 0) {
   } else {
     console.warn(msg + " — continuing in dev mode.");
   }
+}
+
+// ─── Backend provider selection + FAIL-SECURE validation ───────────────────
+// When BACKEND_PROVIDER=supabase, the Supabase configuration must be complete and
+// valid at boot. If it is not, we FAIL CLOSED (exit in production) — we never fall
+// back to the Insforge backend. This guarantees a misconfigured staging deploy cannot
+// silently serve from, or authenticate against, the production Insforge project.
+try {
+  if (isSupabaseBackend()) {
+    getSupabaseConfig(); // throws on missing SUPABASE_URL / SUPABASE_SECRET_KEY / SUPABASE_JWKS_URL / DATABASE_URL
+    console.log("[STARTUP] Backend provider: supabase (validated)");
+  } else {
+    console.log(`[STARTUP] Backend provider: ${backendProvider()}`);
+  }
+} catch (err: any) {
+  const msg = `[STARTUP] BACKEND_PROVIDER=supabase but configuration is invalid: ${err?.message || err}`;
+  console.error(msg);
+  // Fail closed — do NOT start and do NOT fall back to Insforge.
+  process.exit(1);
 }
 
 // ─── Process-level error handlers ───────────────────────────────────────────
@@ -298,6 +318,16 @@ app.use((_req, res, next) => {
   next();
 });
 
+// ─── Public health check (minimal; no auth, no rate limit, no sensitive data) ─
+// Readiness probe for Render and uptime tooling. Reveals nothing about configuration,
+// provider, versions, or internal state — only that the process is serving.
+app.get("/healthz", (_req, res) => {
+  res.status(200).json({ status: "ok" });
+});
+app.head("/healthz", (_req, res) => {
+  res.status(200).end();
+});
+
 // ─── Stripe webhook (MUST be before express.json()) ─────────────────────────
 app.post(
   '/api/stripe/webhook',
@@ -434,27 +464,42 @@ app.put(
       if (accessToken) {
         try {
           const fileBuffer = await fs.promises.readFile(serverFilePath);
-          const blob = new Blob([fileBuffer], { type: contentType });
-          const { getAuthenticatedClient } = await import('./insforge');
-          const client = getAuthenticatedClient(accessToken);
-          const result = await client.storage.from('uploads').upload(storagePath, blob);
-          if (result.error) {
-            if (result.error.message?.includes('not found') || result.error.statusCode === 404) {
-              console.log('[FILE UPLOAD] Bucket may not exist, attempting with default client...');
-              const { insforge: defaultClient } = await import('./insforge');
-              const retryResult = await defaultClient.storage.from('uploads').upload(storagePath, blob);
-              if (retryResult.error) {
-                throw new Error(retryResult.error.message || 'Upload failed after retry');
-              }
-              uploadResult = retryResult.data;
+          if (isSupabaseBackend()) {
+            // Supabase path: verify the token, then store under the user's namespace in the
+            // Supabase `uploads` bucket. NEVER touch Insforge when Supabase is selected.
+            const { verifySupabaseToken } = await import('./supabase/auth');
+            const session = await verifySupabaseToken(accessToken);
+            if (session) {
+              const { uploadUserFile } = await import('./supabase/storage');
+              const filename = storagePath.replace(/\//g, '_');
+              const r = await uploadUserFile(session.user.id, filename, fileBuffer, contentType);
+              uploadResult = { key: r.key };
             } else {
-              throw new Error(result.error.message || 'Upload failed');
+              console.warn('[FILE UPLOAD] Supabase token invalid; file kept on temp disk only.');
             }
           } else {
-            uploadResult = result.data;
+            const blob = new Blob([fileBuffer], { type: contentType });
+            const { getAuthenticatedClient } = await import('./insforge');
+            const client = getAuthenticatedClient(accessToken);
+            const result = await client.storage.from('uploads').upload(storagePath, blob);
+            if (result.error) {
+              if (result.error.message?.includes('not found') || result.error.statusCode === 404) {
+                console.log('[FILE UPLOAD] Bucket may not exist, attempting with default client...');
+                const { insforge: defaultClient } = await import('./insforge');
+                const retryResult = await defaultClient.storage.from('uploads').upload(storagePath, blob);
+                if (retryResult.error) {
+                  throw new Error(retryResult.error.message || 'Upload failed after retry');
+                }
+                uploadResult = retryResult.data;
+              } else {
+                throw new Error(result.error.message || 'Upload failed');
+              }
+            } else {
+              uploadResult = result.data;
+            }
           }
         } catch (sdkErr: any) {
-          console.warn('[FILE UPLOAD] Insforge storage unavailable, using local file:', sdkErr.message);
+          console.warn('[FILE UPLOAD] Object storage unavailable, using local file:', sdkErr.message);
         }
       }
       // When no auth: file is in temp; serverFilePath used for AI analysis. Evidence persists in client state.

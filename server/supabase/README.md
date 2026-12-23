@@ -35,8 +35,29 @@ psql "<staging DIRECT 5432>" -f migrations/supabase/rls-policies.sql
 MIGRATION_ENV=staging ALLOW_STAGING_MIGRATION=true DATABASE_URL="<staging>" SUPABASE_URL=... SUPABASE_SECRET_KEY=... npm run staging:seed
 ```
 
+## Wiring (BACKEND_PROVIDER=supabase now routes the app)
+- `server/auth-provider.ts` — `requireAuth`/`optionalAuth`/`getSession` + `registerUser`/`signInUser`/
+  `signOutUser`/`refreshAccessToken`/`verifyEmailDirect`, each selecting Insforge or Supabase by provider.
+- `server/storage-provider.ts` — `getStorage()` returns the Insforge or Supabase `IStorage` implementation.
+- `server/supabase/auth-ops.ts` — Supabase Auth register/sign-in/verify/refresh/sign-out via the admin
+  client (`email_confirm:true` → no outbound email in staging).
+- `server/routes.ts`, `documents/narrativeRoutes.ts`, `regulatory/regulatoryRoutes.ts` — call the selectors.
+- `server/index.ts` — file uploads use the Supabase bucket when selected; `/objects/*` never calls Insforge
+  in Supabase mode; **fail-closed startup** (`getSupabaseConfig()` validated at boot; exits in production if
+  invalid — never falls back to Insforge); public `/healthz` (minimal, no sensitive data).
+- `server/insforge.ts` — no longer throws at import when `BACKEND_PROVIDER=supabase`, so staging boots with
+  **zero Insforge credentials**.
+
+## Customer isolation (item 7)
+Ordinary per-user routes pass the user's access token, so queries run through `userClient(jwt)` under RLS.
+`userClient` NEVER uses the secret key as the apikey (that would bypass RLS); it uses the publishable key if
+set, otherwise the user's own JWT — both keep RLS in force. The secret key (`adminClient`) is used only for
+service operations (user provisioning at registration, `site_stats`).
+
 ## Not done here (by instruction)
 - No migration/seed is run against any database (awaiting owner confirmation).
 - No production data or production auth accounts are imported.
-- Routes are not yet switched to the Supabase middleware (flip is a one-line swap per route once staging is
-  validated); the Insforge path remains active until cutover.
+- AI gateway still points at Insforge (`server/ai-service.ts`); in Supabase staging with no Insforge key, AI
+  calls are inert (item 9). Direct-provider AI is a cutover step.
+- Supabase bucket object lifecycle (`deleteUserFiles` on explicit session-end + scheduled
+  `sweepExpiredUploads`) must be verified by live deletion tests before any "deleted/never retained" claim.

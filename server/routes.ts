@@ -1,19 +1,14 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import rateLimit from "express-rate-limit";
-import { InsforgeStorageService } from "./insforge-storage-service";
 import { isInsforgeAnonKeyConfigured } from "./insforge";
-import {
-  registerUser,
-  signInUser,
-  signOutUser,
-  requireInsforgeAuth,
-  optionalInsforgeAuth,
-  getInsforgeSession,
-  refreshAccessToken,
-  verifyEmailDirect
-} from "./insforge-auth";
 import { insforgeStorage } from "./insforge-storage";
+import {
+  requireAuth, optionalAuth, getSession,
+  registerUser, signInUser, signOutUser, refreshAccessToken, verifyEmailDirect,
+} from "./auth-provider";
+import { getStorage } from "./storage-provider";
+import { isSupabaseBackend } from "./supabase/env";
 import * as affiliateStore from "./affiliateStore";
 import { sendMail } from "./mailer";
 import { registerNarrativeRoutes } from "./documents/narrativeRoutes";
@@ -115,7 +110,7 @@ export async function registerRoutes(
   app: Express
 ): Promise<Server> {
   // Create Insforge storage service instance
-  const storage = new InsforgeStorageService();
+  const storage = getStorage();
 
   /**
    * Ensure a users row exists for this session user.
@@ -614,7 +609,7 @@ export async function registerRoutes(
 
   app.post("/api/auth/logout", async (req, res) => {
     try {
-      const session = await getInsforgeSession(req);
+      const session = await getSession(req);
       if (session) {
         await signOutUser(session.accessToken);
       }
@@ -624,7 +619,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/auth/change-password", requireInsforgeAuth(), authLimiter, async (req, res) => {
+  app.post("/api/auth/change-password", requireAuth(), authLimiter, async (req, res) => {
     try {
       const session = (req as any).insforgeSession;
       const { currentPassword, newPassword } = req.body ?? {};
@@ -681,7 +676,7 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/auth/me", requireInsforgeAuth(), async (req, res) => {
+  app.get("/api/auth/me", requireAuth(), async (req, res) => {
     const session = (req as any).insforgeSession;
     // Return stored navigator profile so dashboard is populated from DB
     const dbUser = await storage.getUser(session.user.id, session.accessToken);
@@ -690,7 +685,7 @@ export async function registerRoutes(
   });
 
   // User profile routes - GET returns stored profile for dashboard population
-  app.get("/api/users/profile", requireInsforgeAuth(), async (req, res) => {
+  app.get("/api/users/profile", requireAuth(), async (req, res) => {
     try {
       const session = (req as any).insforgeSession;
       const dbUser = await storage.getUser(session.user.id, session.accessToken);
@@ -703,7 +698,7 @@ export async function registerRoutes(
     }
   });
 
-  app.patch("/api/users/profile", requireInsforgeAuth(), async (req, res) => {
+  app.patch("/api/users/profile", requireAuth(), async (req, res) => {
     try {
       const session = (req as any).insforgeSession;
       const user = session.user;
@@ -812,7 +807,7 @@ export async function registerRoutes(
   });
 
   // Service History routes
-  app.get("/api/service-history", requireInsforgeAuth(), async (req, res) => {
+  app.get("/api/service-history", requireAuth(), async (req, res) => {
     try {
       const session = (req as any).insforgeSession;
       const history = await storage.getServiceHistory(session.user.id, session.accessToken);
@@ -834,7 +829,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/service-history", requireInsforgeAuth(), async (req, res) => {
+  app.post("/api/service-history", requireAuth(), async (req, res) => {
     try {
       const session = (req as any).insforgeSession;
       console.log("[SERVICE-HISTORY POST] userId:", maskId(session.user.id), "| body keys:", Object.keys(req.body));
@@ -879,7 +874,7 @@ export async function registerRoutes(
     }
   });
 
-  app.patch("/api/service-history/:id", requireInsforgeAuth(), async (req, res) => {
+  app.patch("/api/service-history/:id", requireAuth(), async (req, res) => {
     try {
       const session = (req as any).insforgeSession;
       const existing = await storage.getServiceHistoryById(req.params.id, session.accessToken);
@@ -901,7 +896,7 @@ export async function registerRoutes(
     }
   });
 
-  app.delete("/api/service-history/:id", requireInsforgeAuth(), async (req, res) => {
+  app.delete("/api/service-history/:id", requireAuth(), async (req, res) => {
     try {
       const session = (req as any).insforgeSession;
       const existing = await storage.getServiceHistoryById(req.params.id, session.accessToken);
@@ -916,7 +911,7 @@ export async function registerRoutes(
   });
 
   // Medical Conditions routes
-  app.get("/api/medical-conditions", requireInsforgeAuth(), async (req, res) => {
+  app.get("/api/medical-conditions", requireAuth(), async (req, res) => {
     try {
       const session = (req as any).insforgeSession;
       const conditions = await storage.getMedicalConditions(session.user.id, session.accessToken);
@@ -936,7 +931,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/medical-conditions", requireInsforgeAuth(), async (req, res) => {
+  app.post("/api/medical-conditions", requireAuth(), async (req, res) => {
     try {
       const session = (req as any).insforgeSession;
       // Ensure users row exists (medical_conditions has FK → users.id)
@@ -967,7 +962,7 @@ export async function registerRoutes(
     }
   });
 
-  app.patch("/api/medical-conditions/:id", requireInsforgeAuth(), async (req, res) => {
+  app.patch("/api/medical-conditions/:id", requireAuth(), async (req, res) => {
     try {
       const session = (req as any).insforgeSession;
       const existing = await storage.getMedicalConditionById(req.params.id, session.accessToken);
@@ -987,7 +982,7 @@ export async function registerRoutes(
     }
   });
 
-  app.delete("/api/medical-conditions/:id", requireInsforgeAuth(), async (req, res) => {
+  app.delete("/api/medical-conditions/:id", requireAuth(), async (req, res) => {
     try {
       const session = (req as any).insforgeSession;
       const existing = await storage.getMedicalConditionById(req.params.id, session.accessToken);
@@ -1002,7 +997,7 @@ export async function registerRoutes(
   });
 
   // Claims routes
-  app.get("/api/claims", requireInsforgeAuth(), async (req, res) => {
+  app.get("/api/claims", requireAuth(), async (req, res) => {
     try {
       const session = (req as any).insforgeSession;
       const claims = await storage.getClaims(session.user.id, session.accessToken);
@@ -1012,7 +1007,7 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/claims/:id", requireInsforgeAuth(), async (req, res) => {
+  app.get("/api/claims/:id", requireAuth(), async (req, res) => {
     try {
       const session = (req as any).insforgeSession;
       const claim = await storage.getClaim(req.params.id, session.accessToken);
@@ -1025,7 +1020,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/claims", requireInsforgeAuth(), async (req, res) => {
+  app.post("/api/claims", requireAuth(), async (req, res) => {
     try {
       const session = (req as any).insforgeSession;
       // Ensure users row exists (claims has FK → users.id)
@@ -1042,7 +1037,7 @@ export async function registerRoutes(
     }
   });
 
-  app.patch("/api/claims/:id", requireInsforgeAuth(), async (req, res) => {
+  app.patch("/api/claims/:id", requireAuth(), async (req, res) => {
     try {
       const session = (req as any).insforgeSession;
       const existing = await storage.getClaim(req.params.id, session.accessToken);
@@ -1056,7 +1051,7 @@ export async function registerRoutes(
     }
   });
 
-  app.delete("/api/claims/:id", requireInsforgeAuth(), async (req, res) => {
+  app.delete("/api/claims/:id", requireAuth(), async (req, res) => {
     try {
       const session = (req as any).insforgeSession;
       const existing = await storage.getClaim(req.params.id, session.accessToken);
@@ -1071,7 +1066,7 @@ export async function registerRoutes(
   });
 
   // Lay Statements routes
-  app.get("/api/lay-statements", requireInsforgeAuth(), async (req, res) => {
+  app.get("/api/lay-statements", requireAuth(), async (req, res) => {
     try {
       const session = (req as any).insforgeSession;
       const { claimId } = req.query;
@@ -1092,7 +1087,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/lay-statements", requireInsforgeAuth(), async (req, res) => {
+  app.post("/api/lay-statements", requireAuth(), async (req, res) => {
     try {
       const session = (req as any).insforgeSession;
       const data = insertLayStatementSchema.parse({ ...req.body, userId: session.user.id });
@@ -1106,7 +1101,7 @@ export async function registerRoutes(
     }
   });
 
-  app.patch("/api/lay-statements/:id", requireInsforgeAuth(), async (req, res) => {
+  app.patch("/api/lay-statements/:id", requireAuth(), async (req, res) => {
     try {
       const session = (req as any).insforgeSession;
       const existing = await storage.getLayStatementById(req.params.id, session.accessToken);
@@ -1120,7 +1115,7 @@ export async function registerRoutes(
     }
   });
 
-  app.delete("/api/lay-statements/:id", requireInsforgeAuth(), async (req, res) => {
+  app.delete("/api/lay-statements/:id", requireAuth(), async (req, res) => {
     try {
       const session = (req as any).insforgeSession;
       const existing = await storage.getLayStatementById(req.params.id, session.accessToken);
@@ -1135,7 +1130,7 @@ export async function registerRoutes(
   });
 
   // Buddy Statements routes
-  app.get("/api/buddy-statements", requireInsforgeAuth(), async (req, res) => {
+  app.get("/api/buddy-statements", requireAuth(), async (req, res) => {
     try {
       const session = (req as any).insforgeSession;
       const { claimId } = req.query;
@@ -1156,7 +1151,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/buddy-statements", requireInsforgeAuth(), async (req, res) => {
+  app.post("/api/buddy-statements", requireAuth(), async (req, res) => {
     try {
       const session = (req as any).insforgeSession;
       const data = insertBuddyStatementSchema.parse({ ...req.body, userId: session.user.id });
@@ -1170,7 +1165,7 @@ export async function registerRoutes(
     }
   });
 
-  app.patch("/api/buddy-statements/:id", requireInsforgeAuth(), async (req, res) => {
+  app.patch("/api/buddy-statements/:id", requireAuth(), async (req, res) => {
     try {
       const session = (req as any).insforgeSession;
       const existing = await storage.getBuddyStatementById(req.params.id, session.accessToken);
@@ -1184,7 +1179,7 @@ export async function registerRoutes(
     }
   });
 
-  app.delete("/api/buddy-statements/:id", requireInsforgeAuth(), async (req, res) => {
+  app.delete("/api/buddy-statements/:id", requireAuth(), async (req, res) => {
     try {
       const session = (req as any).insforgeSession;
       const existing = await storage.getBuddyStatementById(req.params.id, session.accessToken);
@@ -1199,7 +1194,7 @@ export async function registerRoutes(
   });
 
   // Documents routes
-  app.get("/api/documents", requireInsforgeAuth(), async (req, res) => {
+  app.get("/api/documents", requireAuth(), async (req, res) => {
     try {
       const session = (req as any).insforgeSession;
       const { claimId } = req.query;
@@ -1220,7 +1215,7 @@ export async function registerRoutes(
     }
   });
 
-  app.delete("/api/documents/:id", requireInsforgeAuth(), async (req, res) => {
+  app.delete("/api/documents/:id", requireAuth(), async (req, res) => {
     try {
       const session = (req as any).insforgeSession;
       const existing = await storage.getDocumentById(req.params.id, session.accessToken);
@@ -1235,7 +1230,7 @@ export async function registerRoutes(
   });
 
   // Appeals routes
-  app.get("/api/appeals", requireInsforgeAuth(), async (req, res) => {
+  app.get("/api/appeals", requireAuth(), async (req, res) => {
     try {
       const session = (req as any).insforgeSession;
       const appeals = await storage.getAppeals(session.user.id, session.accessToken);
@@ -1245,7 +1240,7 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/appeals/:id", requireInsforgeAuth(), async (req, res) => {
+  app.get("/api/appeals/:id", requireAuth(), async (req, res) => {
     try {
       const session = (req as any).insforgeSession;
       const appeal = await storage.getAppeal(req.params.id, session.accessToken);
@@ -1258,7 +1253,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/appeals", requireInsforgeAuth(), async (req, res) => {
+  app.post("/api/appeals", requireAuth(), async (req, res) => {
     try {
       const session = (req as any).insforgeSession;
       const data = insertAppealSchema.parse({ ...req.body, userId: session.user.id });
@@ -1272,7 +1267,7 @@ export async function registerRoutes(
     }
   });
 
-  app.patch("/api/appeals/:id", requireInsforgeAuth(), async (req, res) => {
+  app.patch("/api/appeals/:id", requireAuth(), async (req, res) => {
     try {
       const session = (req as any).insforgeSession;
       const existing = await storage.getAppeal(req.params.id, session.accessToken);
@@ -1286,7 +1281,7 @@ export async function registerRoutes(
     }
   });
 
-  app.delete("/api/appeals/:id", requireInsforgeAuth(), async (req, res) => {
+  app.delete("/api/appeals/:id", requireAuth(), async (req, res) => {
     try {
       const session = (req as any).insforgeSession;
       const existing = await storage.getAppeal(req.params.id, session.accessToken);
@@ -1301,7 +1296,7 @@ export async function registerRoutes(
   });
 
   // Referral routes
-  app.get("/api/referrals", requireInsforgeAuth(), async (req, res) => {
+  app.get("/api/referrals", requireAuth(), async (req, res) => {
     try {
       const session = (req as any).insforgeSession;
       const referrals = await storage.getReferrals(session.user.id, session.accessToken);
@@ -1311,7 +1306,7 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/referrals/stats", requireInsforgeAuth(), async (req, res) => {
+  app.get("/api/referrals/stats", requireAuth(), async (req, res) => {
     try {
       const session = (req as any).insforgeSession;
       const stats = await storage.getReferralStats(session.user.id, session.accessToken);
@@ -1334,7 +1329,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/referrals", requireInsforgeAuth(), async (req, res) => {
+  app.post("/api/referrals", requireAuth(), async (req, res) => {
     try {
       const session = (req as any).insforgeSession;
       const code = `VET${session.user.id.substring(0, 4).toUpperCase()}${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
@@ -1350,7 +1345,7 @@ export async function registerRoutes(
     }
   });
 
-  app.patch("/api/referrals/:id", requireInsforgeAuth(), async (req, res) => {
+  app.patch("/api/referrals/:id", requireAuth(), async (req, res) => {
     try {
       const session = (req as any).insforgeSession;
       const existing = await storage.getReferralById(req.params.id, session.accessToken);
@@ -1364,7 +1359,7 @@ export async function registerRoutes(
     }
   });
 
-  app.delete("/api/referrals/:id", requireInsforgeAuth(), async (req, res) => {
+  app.delete("/api/referrals/:id", requireAuth(), async (req, res) => {
     try {
       const session = (req as any).insforgeSession;
       const existing = await storage.getReferralById(req.params.id, session.accessToken);
@@ -1379,7 +1374,7 @@ export async function registerRoutes(
   });
 
   // Consultation routes (public - no auth required for booking)
-  app.get("/api/consultations", requireInsforgeAuth(), async (req, res) => {
+  app.get("/api/consultations", requireAuth(), async (req, res) => {
     try {
       const session = (req as any).insforgeSession;
       const consultations = await storage.getConsultations(session.user.id, session.accessToken);
@@ -1389,7 +1384,7 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/consultations/:id", requireInsforgeAuth(), async (req, res) => {
+  app.get("/api/consultations/:id", requireAuth(), async (req, res) => {
     try {
       const session = (req as any).insforgeSession;
       const consultation = await storage.getConsultation(req.params.id, session.accessToken);
@@ -1402,7 +1397,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/consultations", requireInsforgeAuth(), async (req, res) => {
+  app.post("/api/consultations", requireAuth(), async (req, res) => {
     try {
       const session = (req as any).insforgeSession;
       const data = insertConsultationSchema.parse({
@@ -1420,7 +1415,7 @@ export async function registerRoutes(
     }
   });
 
-  app.patch("/api/consultations/:id", requireInsforgeAuth(), async (req, res) => {
+  app.patch("/api/consultations/:id", requireAuth(), async (req, res) => {
     try {
       const session = (req as any).insforgeSession;
       const existing = await storage.getConsultation(req.params.id, session.accessToken);
@@ -1434,7 +1429,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/consultations/:id/cancel", requireInsforgeAuth(), async (req, res) => {
+  app.post("/api/consultations/:id/cancel", requireAuth(), async (req, res) => {
     try {
       const session = (req as any).insforgeSession;
       const existing = await storage.getConsultation(req.params.id, session.accessToken);
@@ -1449,7 +1444,7 @@ export async function registerRoutes(
   });
 
   // AI Research Routes
-  app.post("/api/ai/research", requireInsforgeAuth(), aiLimiter, async (req, res) => {
+  app.post("/api/ai/research", requireAuth(), aiLimiter, async (req, res) => {
     try {
       const { feature, query, context } = req.body;
 
@@ -1478,7 +1473,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/ai/condition-guidance", requireInsforgeAuth(), aiLimiter, async (req, res) => {
+  app.post("/api/ai/condition-guidance", requireAuth(), aiLimiter, async (req, res) => {
     try {
       const { conditionName } = req.body;
 
@@ -1497,7 +1492,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/ai/generate-lay-statement", requireInsforgeAuth(), async (req, res) => {
+  app.post("/api/ai/generate-lay-statement", requireAuth(), async (req, res) => {
     try {
       const { conditionName, symptoms, dailyImpact, serviceConnection } = req.body;
       
@@ -1512,7 +1507,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/ai/generate-buddy-statement", requireInsforgeAuth(), async (req, res) => {
+  app.post("/api/ai/generate-buddy-statement", requireAuth(), async (req, res) => {
     try {
       const { conditionName, relationship, observedSymptoms } = req.body;
       
@@ -1555,7 +1550,7 @@ export async function registerRoutes(
     })).optional().default([])
   });
 
-  app.post("/api/ai/generate-claim-memorandum", requireInsforgeAuth(), aiLimiter, async (req, res) => {
+  app.post("/api/ai/generate-claim-memorandum", requireAuth(), aiLimiter, async (req, res) => {
     try {
       const parseResult = claimMemorandumSchema.safeParse(req.body);
 
@@ -1587,7 +1582,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/ai/analyze-medical-records", optionalInsforgeAuth(), aiLimiter, async (req, res) => {
+  app.post("/api/ai/analyze-medical-records", optionalAuth(), aiLimiter, async (req, res) => {
     try {
       const { isInsforgeAnonKeyConfigured } = await import("./insforge");
       if (!isInsforgeAnonKeyConfigured()) {
@@ -1777,7 +1772,7 @@ export async function registerRoutes(
   });
 
   // Verify specific promo code
-  app.get("/api/stripe/promo-codes/:id", requireInsforgeAuth(), async (req, res) => {
+  app.get("/api/stripe/promo-codes/:id", requireAuth(), async (req, res) => {
     try {
       const { stripeService } = await import("./stripeService");
       const result = await stripeService.verifyPromotionCode(req.params.id);
@@ -1789,7 +1784,7 @@ export async function registerRoutes(
   });
 
   // Supplemental statement quota endpoints
-  app.get("/api/supplemental-statement/status", requireInsforgeAuth(), async (req, res) => {
+  app.get("/api/supplemental-statement/status", requireAuth(), async (req, res) => {
     try {
       const session = (req as any).insforgeSession;
       const status = await storage.getSupplementalStatus(session.user.id, session.accessToken);
@@ -1799,7 +1794,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/supplemental-statement/use", requireInsforgeAuth(), async (req, res) => {
+  app.post("/api/supplemental-statement/use", requireAuth(), async (req, res) => {
     try {
       const session = (req as any).insforgeSession;
       const result = await storage.checkAndUseSupplementalStatement(session.user.id, session.accessToken);
@@ -1819,7 +1814,7 @@ export async function registerRoutes(
     addonType: z.enum(["supplemental_statement"]).optional(),
   });
 
-  app.post("/api/stripe/checkout", requireInsforgeAuth(), async (req, res) => {
+  app.post("/api/stripe/checkout", requireAuth(), async (req, res) => {
     try {
       const session = (req as any).insforgeSession;
       const user = session.user;
@@ -1921,7 +1916,7 @@ export async function registerRoutes(
     contentType: z.string().max(100).optional(),
   });
 
-  app.post("/api/uploads/request-url", optionalInsforgeAuth(), async (req, res) => {
+  app.post("/api/uploads/request-url", optionalAuth(), async (req, res) => {
     try {
       const parseResult = uploadRequestSchema.safeParse(req.body ?? {});
       if (!parseResult.success) {
@@ -1953,7 +1948,7 @@ export async function registerRoutes(
   });
 
   // Serve/download files - requires auth, tries Insforge storage first, falls back to local temp directory
-  app.get("/objects/:path(*)", optionalInsforgeAuth(), async (req, res) => {
+  app.get("/objects/:path(*)", optionalAuth(), async (req, res) => {
     try {
       const objectPath = req.params.path;
       const filePath = objectPath.replace(/^\/?objects\//, '');
@@ -1963,12 +1958,17 @@ export async function registerRoutes(
         return res.status(400).json({ error: "Invalid path" });
       }
 
-      // Try Insforge storage first (Insforge handles its own auth/RLS)
-      try {
-        await insforgeStorage.serveFile(filePath, res);
-        return;
-      } catch (storageErr: any) {
-        console.warn("Insforge storage serve failed, checking local files:", storageErr.message);
+      // Object storage: Insforge (default) handles its own auth/RLS. When the Supabase
+      // backend is selected we do NOT call Insforge at all (isolation); session files are
+      // served from the local temp store below, and persisted objects live in the Supabase
+      // bucket under the user's namespace.
+      if (!isSupabaseBackend()) {
+        try {
+          await insforgeStorage.serveFile(filePath, res);
+          return;
+        } catch (storageErr: any) {
+          console.warn("Insforge storage serve failed, checking local files:", storageErr.message);
+        }
       }
 
       // Fallback: look for the file in temp-uploads with strict path validation
@@ -2168,11 +2168,11 @@ export async function registerRoutes(
 
   // Admin affiliate routes (Insforge-authenticated; management UI wiring is separate)
   const affiliateAdminStub = (_req: any, res: any) => res.json([]);
-  app.get("/api/affiliates/admin", requireInsforgeAuth(), affiliateAdminStub);
-  app.post("/api/affiliates/admin/assets", requireInsforgeAuth(), affiliateLimiter, (_req, res) => res.status(201).json({ success: true }));
-  app.delete("/api/affiliates/admin/assets/:id", requireInsforgeAuth(), (_req, res) => res.json({ success: true }));
-  app.patch("/api/affiliates/admin/:id/status", requireInsforgeAuth(), affiliateLimiter, (_req, res) => res.json({ success: true }));
-  app.post("/api/affiliates/admin/:id/payout", requireInsforgeAuth(), affiliateLimiter, (_req, res) => res.json({ success: true }));
+  app.get("/api/affiliates/admin", requireAuth(), affiliateAdminStub);
+  app.post("/api/affiliates/admin/assets", requireAuth(), affiliateLimiter, (_req, res) => res.status(201).json({ success: true }));
+  app.delete("/api/affiliates/admin/assets/:id", requireAuth(), (_req, res) => res.json({ success: true }));
+  app.patch("/api/affiliates/admin/:id/status", requireAuth(), affiliateLimiter, (_req, res) => res.json({ success: true }));
+  app.post("/api/affiliates/admin/:id/payout", requireAuth(), affiliateLimiter, (_req, res) => res.json({ success: true }));
 
   // ─── Onboarding Consulting Call — booking ───────────────────────────────────
   // Accepts a booking, emails a confirmation to the veteran and a notification

@@ -10,7 +10,7 @@
 
 import type { Express, Request, Response } from "express";
 import rateLimit from "express-rate-limit";
-import { requireInsforgeAuth } from "../insforge-auth";
+import { requireAuth } from "../auth-provider";
 import type { PersonalNarrativeDocument } from "./narrative.model";
 import { validateForExport, renderNarrativeDocx, type SourcePageCounts } from "./narrativeRenderer";
 import { renderNarrativePdf } from "./narrativePdf";
@@ -39,7 +39,7 @@ export function registerNarrativeRoutes(app: Express) {
   });
 
   // Validate export preconditions (used by the editor before enabling download).
-  app.post("/api/narrative/validate", requireInsforgeAuth(), limiter, (req: Request, res: Response) => {
+  app.post("/api/narrative/validate", requireAuth(), limiter, (req: Request, res: Response) => {
     const c = coerce(req.body);
     if ("error" in c) return res.status(400).json({ ok: false, errors: [c.error] });
     const result = validateForExport(c.doc, c.pageCounts);
@@ -47,7 +47,7 @@ export function registerNarrativeRoutes(app: Express) {
   });
 
   // DOCX export.
-  app.post("/api/narrative/export/docx", requireInsforgeAuth(), limiter, async (req: Request, res: Response) => {
+  app.post("/api/narrative/export/docx", requireAuth(), limiter, async (req: Request, res: Response) => {
     const c = coerce(req.body);
     if ("error" in c) return res.status(400).json({ message: c.error });
     try {
@@ -61,7 +61,7 @@ export function registerNarrativeRoutes(app: Express) {
   });
 
   // PDF export.
-  app.post("/api/narrative/export/pdf", requireInsforgeAuth(), limiter, async (req: Request, res: Response) => {
+  app.post("/api/narrative/export/pdf", requireAuth(), limiter, async (req: Request, res: Response) => {
     const c = coerce(req.body);
     if ("error" in c) return res.status(400).json({ message: c.error });
     try {
@@ -76,7 +76,7 @@ export function registerNarrativeRoutes(app: Express) {
 
   // Explicit session deletion acknowledgment. Server holds nothing; this confirms to the
   // client that no server-side copy exists to delete (the client clears its own session).
-  app.post("/api/narrative/session/delete", requireInsforgeAuth(), limiter, (_req: Request, res: Response) => {
+  app.post("/api/narrative/session/delete", requireAuth(), limiter, (_req: Request, res: Response) => {
     return res.json({ ok: true, serverRetained: false, message: "No server-side document is retained; your session data has been cleared on this device." });
   });
 }

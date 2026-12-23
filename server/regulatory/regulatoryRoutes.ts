@@ -9,7 +9,7 @@
 
 import type { Express, Request, Response } from "express";
 import rateLimit from "express-rate-limit";
-import { requireInsforgeAuth } from "../insforge-auth";
+import { requireAuth } from "../auth-provider";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -59,7 +59,7 @@ export function registerRegulatoryRoutes(app: Express) {
   // Admin: MANUAL import of an uploaded official file (directive items 2, 3).
   // Body: { content: "<xml or json>", effectiveDate: "YYYY-MM-DD", eCFRIssueDate?, filenameHint? }
   // Writes the dataset only if validation passes (directive §8).
-  app.post("/api/admin/regulatory/import", requireInsforgeAuth(), limiter, (req: Request, res: Response) => {
+  app.post("/api/admin/regulatory/import", requireAuth(), limiter, (req: Request, res: Response) => {
     if (!isAdmin(req)) return res.status(403).json({ message: "Administrator access required." });
     const { content, effectiveDate, eCFRIssueDate, filenameHint } = req.body || {};
     if (typeof content !== "string" || !content.trim()) return res.status(400).json({ message: "Missing file content." });
@@ -71,7 +71,7 @@ export function registerRegulatoryRoutes(app: Express) {
 
   // Admin: trigger authoritative re-ingestion from eCFR and bump the dataset version.
   // Deny-by-default: requires auth AND membership in REGULATORY_ADMIN_EMAILS (or role=admin).
-  app.post("/api/admin/regulatory/update", requireInsforgeAuth(), limiter, async (req: Request, res: Response) => {
+  app.post("/api/admin/regulatory/update", requireAuth(), limiter, async (req: Request, res: Response) => {
     if (!isAdmin(req)) return res.status(403).json({ message: "Administrator access required." });
     try {
       // Imported lazily so a missing/blocked network dependency can't affect read routes.
