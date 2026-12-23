@@ -206,6 +206,7 @@ function App() {
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <TooltipProvider>
+          <a href="#main-content" className="skip-link">Skip to main content</a>
           <Toaster />
           <Router />
         </TooltipProvider>

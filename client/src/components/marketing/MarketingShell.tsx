@@ -11,7 +11,7 @@ export function MarketingShell({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-screen bg-background flex flex-col">
       <Navbar />
-      <main className="flex-1">{children}</main>
+      <main id="main-content" className="flex-1">{children}</main>
       <Footer />
     </div>
   );
@@ -23,7 +23,7 @@ export function PageHero({
   return (
     <section className="bg-gradient-to-br from-primary to-primary/85 text-white">
       <div className="container mx-auto px-4 py-16 md:py-20 max-w-5xl">
-        {eyebrow && <p className="text-sm font-bold uppercase tracking-widest text-secondary mb-3">{eyebrow}</p>}
+        {eyebrow && <p className="text-sm font-bold uppercase tracking-widest text-[#e4ca79] mb-3">{eyebrow}</p>}
         <h1 className="font-serif font-bold text-3xl md:text-5xl leading-tight">
           {title} {accent && <span className="text-secondary">{accent}</span>}
         </h1>
