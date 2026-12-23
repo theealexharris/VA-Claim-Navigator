@@ -3,25 +3,46 @@
 > Purpose: a durable record so development can pause and resume later without losing progress.
 > Secrets are referenced by **name only** — no values live in this repo. Production is never touched.
 
-## Current state (as of this checkpoint)
+> **FINAL SHUTDOWN — development paused as of 2026-12-23 by the owner until explicitly resumed.**
+> The Render staging service has been **manually suspended**. Do not resume, deploy, migrate, reseed,
+> merge, delete resources, activate integrations, or incur costs without explicit owner authorization.
+
+## Current state (as of this checkpoint — VERIFIED)
 - **Dev branch:** `claude/vcn-modernization-1797979802` (all work here; never on `main`).
-- **Production:** `main` is untouched. No deploy, merge, or PR has been made.
+- **Tested application commit:** `f68fb753a9b015a304cb616ed65e5825b049ef84`.
+- **Production:** `main` remains at `dd65bbc` — **untouched**. The production website remains live and
+  was **not modified** during staging initialization. No deploy, merge, or PR was made to production.
 - **Supabase staging project ref:** `rtjzjlpbrvzfnnhbqyej` (synthetic data only).
-- **Done on staging:** 11 tables migrated (atomic schema+RLS), RLS enabled on all 11, private
-  `uploads` bucket created, two synthetic Auth accounts seeded (auth.id == public.users.id).
-- **Verified by owner:**
-  - **Data API permission repair** (`npm run staging:repair-perms`) — **SUCCESSFUL**.
-  - **Live customer-isolation suite** (`npm run test:isolation`) — **ALL PASS**.
-  - Client build, local Supabase server startup, owner-only staging lock, both synthetic users
-    authenticating through the real app — all SUCCESSFUL.
-- **Pending (owner to confirm):**
-  - **Live document-isolation suite** (`npm run test:docs`): endpoint mismatch fixed
-    (`/api/uploads/request-url`), fail-closed Supabase upload, and the owner-delete 404 fixed
-    (snake_case→camelCase read mapping so `existing.userId` ownership checks resolve). Mapping audited
-    and applied to all single-record getters feeding `.userId` checks (documents, claims, lay/buddy
-    statements, appeals, consultations); users/referrals left untouched (special handling). Awaiting a
-    clean owner re-run (expected 13/13).
-  - Go/no-go staging readiness sign-off.
+- **Staging schema/data:** **11 tables** successfully created (atomic schema+RLS), RLS policies enabled
+  on all 11; private `uploads` bucket created; two synthetic Auth test accounts seeded
+  (auth.id == public.users.id). All preserved.
+- **Database permission repair** (`npm run staging:repair-perms`) — **SUCCESSFUL**.
+- **Credential hygiene:** previously exposed credentials replaced and the **old Supabase secret key
+  revoked**. (Values live only in the hosting secret store — never in this repo.)
+
+### Verified test results (ALL PASS)
+- **Live customer-isolation suite** (`npm run test:isolation`) — **ALL PASS**.
+- **Live local document-isolation endpoint suite** (`npm run test:docs`) — **ALL PASS, 14 checks.**
+  (Owner-delete 404 resolved via snake_case→camelCase read mapping so `existing.userId` ownership
+  checks resolve; mapping audited and applied to every single-record getter feeding a `.userId`
+  check — documents, claims, lay/buddy statements, appeals, consultations — with users/referrals
+  intentionally left untouched for their special handling. Document-record deletion is tested
+  distinctly from physical storage-object deletion.)
+- **Local build with analytics disabled** (`VITE_DISABLE_ANALYTICS=true`) — **verified**: 0 GA / 0
+  Meta Pixel / 0 noscript-pixel references in the staging build; production build (flag unset)
+  preserves tracking unchanged.
+- **Offline gate** (tsc, guards, rls-schema, atomic, providers, perms, analytics, mapping, dataset,
+  phase2) — **ALL PASS**.
+
+### Deployed staging service (Render) — VERIFIED, then SUSPENDED
+- **URL:** https://va-claim-navigator-staging.onrender.com
+- **Deploy:** **SUCCESSFUL**, Free instance, **Ohio region**, **auto-deploy disabled**.
+- **Build command:** `npm ci --include=dev && npm run build`
+- **Start command:** `npm run start`
+- **Remote verification:** health check `/healthz` → **200**; unauthorized website access → **401**;
+  unauthorized API access → **401**.
+- **Current status:** **manually suspended.** Environment variables and the SSL/TLS certificate
+  (Supabase CA Secret File) are **preserved remotely** — no re-entry of credentials needed to resume.
 
 ## External integrations — INACTIVE in staging (verified)
 All gated off; staging sets none of the activating credentials:
@@ -54,22 +75,53 @@ Runtime web service (staging), Health Check Path `/healthz`, branch = dev branch
 `supabase-ca.crt`). `STRIPE_*` and `GHL_*` remain **unset**. See `.env.staging.example` and
 `STAGING-INITIALIZATION.md` for the authoritative list and the TLS Secret File steps.
 
-## To resume later
-1. In `C:\Users\Alex Harris\VA-Claim-Navigator-staging-local`: fast-forward only (protects any local
-   changes — never discards them):
+## Outstanding work (for a future, owner-authorized session)
+1. **Full authenticated testing on the DEPLOYED staging service following credential rotation.** The
+   live isolation/document suites verified to date ran against a LOCAL Supabase-mode server. Re-run the
+   authenticated end-to-end flows (login, upload, document generation, isolation, deletion) against the
+   remote Render URL once the service is resumed and the rotated credentials are confirmed live.
+2. **Remaining dependency vulnerabilities.** The audit reduced 37 → 9. The residual 9 are not yet
+   resolved (deferred as they require upstream/transitive upgrades); review and remediate before any
+   production-readiness decision. Re-run `npm audit` for the current count.
+3. **Production-readiness requirements (not yet met — staging is NOT production):**
+   - Replace synthetic seed data/accounts with a real onboarding path; keep `PUBLIC_REGISTRATION`
+     policy deliberate.
+   - Decide analytics posture for any non-staging environment (`VITE_DISABLE_ANALYTICS`).
+   - Review the owner-only staging lock vs. the intended production auth model.
+   - Confirm Stripe/GoHighLevel/email/AI-engine activation plan (all intentionally INACTIVE now).
+   - Load/performance validation beyond the Free Render instance; move off Free tier for real traffic.
+4. **Unresolved functional limitations in staging:**
+   - AI engine is unconfigured under `BACKEND_PROVIDER=supabase`, so AI-dependent flows are inert.
+   - No transactional email (confirmations are provisioned without sending mail).
+   - Document engine runs, but AI-assisted generation paths depend on the inactive AI engine.
+
+## To resume later (step-by-step)
+1. **Restore Supabase if paused.** In the Supabase dashboard, confirm project `rtjzjlpbrvzfnnhbqyej`
+   is active (un-pause if the free project was auto-paused). Verify the `uploads` bucket, the 11 tables,
+   and the synthetic Auth accounts are intact. Do **not** migrate or reseed.
+2. **Resume the existing Render staging service when authorized.** Resume the suspended service (do not
+   recreate it) so the preserved env vars and SSL Secret File carry over — no credential re-entry. Keep
+   auto-deploy **disabled**; deploy manually from `claude/vcn-modernization-1797979802` if needed. Build
+   command `npm ci --include=dev && npm run build`, start command `npm run start`.
+3. **Confirm credentials.** Verify the rotated Supabase secret/publishable keys and `DATABASE_URL`
+   (transaction pooler **6543**) are the current, un-revoked values in Render's secret store. Never
+   paste values into the repo, logs, or chat.
+4. **Local checkout refresh** (`C:\Users\Alex Harris\VA-Claim-Navigator-staging-local`) — fast-forward
+   only (protects local changes; never discards them):
    ```powershell
    Set-Location "C:\Users\Alex Harris\VA-Claim-Navigator-staging-local"
    git checkout claude/vcn-modernization-1797979802
    git pull --ff-only origin claude/vcn-modernization-1797979802
    npm install
    ```
-   If `--ff-only` is rejected, you have local commits/edits — reconcile them deliberately rather than
-   resetting.
-2. Re-enter session credentials securely (STAGING-INITIALIZATION.md §3) — never stored on disk.
-3. If API queries return `permission denied`, run `npm run staging:repair-perms` (idempotent).
-4. Run offline suites (`npm run test:guards|test:rls|test:atomic|test:perms|test:providers`), then
-   the live `npm run test:isolation` and `npm run test:docs`.
-5. Do **not** migrate, reseed, deploy, merge, or touch production without explicit authorization.
+   If `--ff-only` is rejected, you have local commits/edits — reconcile them deliberately, don't reset.
+5. **Run verification tests.** If API queries return `permission denied`, run
+   `npm run staging:repair-perms` (idempotent). Then offline suites
+   (`npm run test:guards|test:rls|test:atomic|test:perms|test:providers|test:analytics|test:mapping`),
+   then the live `npm run test:isolation` and `npm run test:docs` (expect 14 checks), then the
+   authenticated end-to-end flows against the resumed remote URL (Outstanding work #1).
+6. Do **not** migrate, reseed, deploy to production, merge, delete resources, activate integrations, or
+   incur costs without explicit owner authorization.
 
 ## Safety invariants (unchanged)
 Pricing/Stripe/billing/checkout/GoHighLevel untouched and inactive; all IP preserved; no customer
