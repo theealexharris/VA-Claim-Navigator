@@ -16,6 +16,7 @@
 import pg from "pg";
 import { readFileSync } from "fs";
 import { resolve } from "path";
+import { pathToFileURL } from "url";
 import { assertStagingTarget } from "./guards";
 import { preflightReadOnly } from "./preflight";
 
@@ -117,8 +118,20 @@ async function main() {
   }
 }
 
-// Only execute when run directly (npm run staging:repair-perms), not when imported by tests.
-const invokedDirectly = !!process.argv[1] && import.meta.url === `file://${process.argv[1]}`;
-if (invokedDirectly) {
+/**
+ * True when this module is the process entry point (run directly), false when imported by a test.
+ * Uses pathToFileURL() for correct cross-platform comparison — a hand-built `file://${argv[1]}` URL
+ * mishandles Windows paths (backslashes, spaces, drive letters), which would make the CLI silently
+ * no-op on the owner's machine. Exported so tests can assert the detection logic.
+ */
+export function isDirectInvocation(
+  moduleUrl: string = import.meta.url,
+  entryPath: string | undefined = process.argv[1],
+): boolean {
+  if (!entryPath) return false;
+  return moduleUrl === pathToFileURL(entryPath).href;
+}
+
+if (isDirectInvocation()) {
   main().catch((e) => { console.error(String(e?.message || e)); process.exit(1); });
 }

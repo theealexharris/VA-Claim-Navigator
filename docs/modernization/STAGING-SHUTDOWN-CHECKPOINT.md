@@ -8,10 +8,12 @@
 - **Production:** `main` is untouched. No deploy, merge, or PR has been made.
 - **Supabase staging project ref:** `rtjzjlpbrvzfnnhbqyej` (synthetic data only).
 - **Done on staging:** 11 tables migrated (atomic schema+RLS), RLS enabled on all 11, private
-  `uploads` bucket created, two synthetic Auth accounts seeded (auth.id == public.users.id),
-  Data API role grants applied via the permission repair.
-- **Pending:** live `npm run test:isolation` and `npm run test:docs` re-run after the permission
-  repair; then the go/no-go staging readiness sign-off.
+  `uploads` bucket created, two synthetic Auth accounts seeded (auth.id == public.users.id).
+- **Pending (owner to confirm):**
+  - **Data API permission repair** (`npm run staging:repair-perms`) — corrected in code but **not yet
+    confirmed as successfully executed against staging**. Awaiting owner verification.
+  - Live `npm run test:isolation` and `npm run test:docs` re-run after the repair succeeds.
+  - Go/no-go staging readiness sign-off.
 
 ## Render configuration (preserve — names only, set values in Render's secret store)
 Runtime web service (staging), Health Check Path `/healthz`, branch = dev branch above:
@@ -23,8 +25,16 @@ Runtime web service (staging), Health Check Path `/healthz`, branch = dev branch
 `STAGING-INITIALIZATION.md` for the authoritative list and the TLS Secret File steps.
 
 ## To resume later
-1. In `C:\Users\Alex Harris\VA-Claim-Navigator-staging-local`: `git fetch` + `git checkout`/`reset`
-   to the dev branch tip; `npm install`.
+1. In `C:\Users\Alex Harris\VA-Claim-Navigator-staging-local`: fast-forward only (protects any local
+   changes — never discards them):
+   ```powershell
+   Set-Location "C:\Users\Alex Harris\VA-Claim-Navigator-staging-local"
+   git checkout claude/vcn-modernization-1797979802
+   git pull --ff-only origin claude/vcn-modernization-1797979802
+   npm install
+   ```
+   If `--ff-only` is rejected, you have local commits/edits — reconcile them deliberately rather than
+   resetting.
 2. Re-enter session credentials securely (STAGING-INITIALIZATION.md §3) — never stored on disk.
 3. If API queries return `permission denied`, run `npm run staging:repair-perms` (idempotent).
 4. Run offline suites (`npm run test:guards|test:rls|test:atomic|test:perms|test:providers`), then
