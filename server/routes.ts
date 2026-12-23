@@ -1967,11 +1967,29 @@ export async function registerRoutes(
         return res.status(400).json({ error: "Invalid path" });
       }
 
-      // Object storage: Insforge (default) handles its own auth/RLS. When the Supabase
-      // backend is selected we do NOT call Insforge at all (isolation); session files are
-      // served from the local temp store below, and persisted objects live in the Supabase
-      // bucket under the user's namespace.
-      if (!isSupabaseBackend()) {
+      // Object storage: Insforge (default) handles its own auth/RLS. When the Supabase backend is
+      // selected we do NOT call Insforge at all (isolation).
+      if (isSupabaseBackend()) {
+        // Supabase objects are namespaced "u/<userId>/...". Serving one REQUIRES an authenticated
+        // session whose id owns the prefix — a user can never download another user's object, even
+        // though the download itself uses the privileged storage client.
+        if (filePath.startsWith("u/")) {
+          const session = (req as any).authSession || (req as any).insforgeSession;
+          if (!session) return res.status(401).json({ error: "Authentication required" });
+          if (!filePath.startsWith(`u/${session.user.id}/`)) {
+            return res.status(403).json({ error: "Forbidden" });
+          }
+          try {
+            const { downloadUserFile } = await import("./supabase/storage");
+            const { buffer, contentType } = await downloadUserFile(filePath);
+            if (contentType) res.setHeader("Content-Type", contentType);
+            return res.send(buffer);
+          } catch {
+            return res.status(404).json({ error: "File not found" });
+          }
+        }
+        // Non-namespaced path (in-session temp evidence) falls through to the local temp store.
+      } else {
         try {
           await insforgeStorage.serveFile(filePath, res);
           return;

@@ -1,45 +1,53 @@
 /**
- * Fail-closed migration runner for the Supabase STAGING database.
+ * Fail-closed, ATOMIC migration runner for the Supabase STAGING database.
  *
  * Usage (only after the owner confirms the staging env is configured):
  *   MIGRATION_ENV=staging ALLOW_STAGING_MIGRATION=true \
- *   DATABASE_URL="<staging DIRECT 5432 connection>" \
+ *   STAGING_DB_HOST_ALLOWLIST=<ref> STAGING_SUPABASE_PROJECT_REF=<ref> \
+ *   SUPABASE_URL=https://<ref>.supabase.co \
+ *   DATABASE_URL="<staging session pooler 5432>" \
  *   npx tsx server/supabase/migrate.ts
  *
- * - Refuses to run unless assertStagingTarget() passes (no production targets).
- * - Uses the DIRECT/session connection for DDL (not the runtime transaction pooler).
- * - Applies version-controlled migrations from ./migrations.
- * This script does NOT import customer records or migrate production auth accounts.
+ * - Refuses unless assertStagingTarget() passes (positive identity; no production).
+ * - Read-only preflight before any write.
+ * - Schema + RLS/privilege policies applied in ONE transaction (all-or-nothing).
+ * - Does NOT import customer records or production auth accounts.
  */
 import pg from "pg";
-import { readFileSync } from "fs";
-import { resolve } from "path";
-import { drizzle } from "drizzle-orm/node-postgres";
-import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { assertStagingTarget } from "./guards";
 import { preflightReadOnly } from "./preflight";
+import { composeAtomicStatements, applyAtomic } from "./migrateAtomic";
 
 async function main() {
-  const identity = assertStagingTarget(); // throws fail-closed unless confirmed staging
-  await preflightReadOnly(identity);      // read-only verification BEFORE any DDL
+  const identity = assertStagingTarget({ requirePort: "5432", requireApiTarget: true });
+  const snap = await preflightReadOnly(identity);
+
+  // Abort if the database already contains application tables — the atomic apply uses plain
+  // CREATE TABLE (no IF NOT EXISTS) and re-running would error+rollback. Re-init requires a
+  // fresh/empty staging database (the owner confirmed public tables = 0).
+  if (snap.publicTableCount > 0) {
+    throw new Error(
+      `[migrate] Refusing to run: the target already has ${snap.publicTableCount} public table(s). ` +
+      `Atomic migration expects an empty staging database. Reset the staging DB (or use a fresh ` +
+      `staging project) before re-running.`,
+    );
+  }
 
   const pool = new pg.Pool({
     connectionString: process.env.DATABASE_URL,
     ssl: { rejectUnauthorized: true },
     max: 1,
   });
-  const db = drizzle(pool);
-  console.log("[migrate] applying migrations from ./migrations to the STAGING database …");
-  await migrate(db, { migrationsFolder: "./migrations" });
-
-  // Apply RLS + privilege lockdown in the SAME run so tables never exist un-protected.
-  // The SQL file is one atomic transaction (begin/commit): any failure rolls it back.
-  const rlsPath = resolve("migrations/supabase/rls-policies.sql");
-  console.log(`[migrate] applying RLS + privilege policies from ${rlsPath} …`);
-  await pool.query(readFileSync(rlsPath, "utf8"));
-
-  console.log("[migrate] done. Schema + RLS applied. Synthetic-only; no customer data imported.");
-  await pool.end();
+  const client = await pool.connect();
+  try {
+    const statements = composeAtomicStatements();
+    console.log(`[migrate] applying schema + RLS atomically (${statements.length - 1} statements, one transaction) …`);
+    await applyAtomic(client, statements);
+    console.log("[migrate] done. Schema + RLS committed together. Synthetic-only; no customer data imported.");
+  } finally {
+    client.release();
+    await pool.end();
+  }
 }
 
 main().catch((e) => {

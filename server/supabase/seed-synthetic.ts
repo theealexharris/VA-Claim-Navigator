@@ -1,15 +1,16 @@
 /**
  * Synthetic staging seed — SYNTHETIC DATA ONLY. Fail-closed.
  *
- * Usage (only after owner confirms staging is configured):
+ * Usage (only after the owner confirms staging is configured):
  *   MIGRATION_ENV=staging ALLOW_STAGING_MIGRATION=true \
- *   DATABASE_URL="<staging connection>" \
- *   SUPABASE_URL=... SUPABASE_SECRET_KEY=... \
+ *   STAGING_DB_HOST_ALLOWLIST=<ref> STAGING_SUPABASE_PROJECT_REF=<ref> \
+ *   SUPABASE_URL=https://<ref>.supabase.co SUPABASE_SECRET_KEY=... \
+ *   DATABASE_URL="<staging session pooler 5432>" SEED_USER_PASSWORD=... \
  *   npx tsx server/supabase/seed-synthetic.ts
  *
- * - assertStagingTarget() blocks any production target.
- * - Creates synthetic Supabase Auth users (admin API) and matching app rows.
- * - NEVER imports real customer records or production auth accounts.
+ * IDENTITY INTEGRITY: public.users.id is set to the REAL Supabase Auth user id (auth.users.id),
+ * so RLS (id = auth.uid()) works for the synthetic logins. All dependent records are remapped
+ * from fixture placeholder ids to the real auth ids. Any unexpected Auth provisioning error aborts.
  */
 import { readFileSync } from "fs";
 import { resolve } from "path";
@@ -25,12 +26,32 @@ interface Fixtures {
   medicalConditions: Array<{ userId: string; conditionName: string; provider?: string }>;
 }
 
-async function main() {
-  const identity = assertStagingTarget(); // fail-closed: staging only
-  await preflightReadOnly(identity);       // read-only verification BEFORE any writes
+type Admin = ReturnType<typeof adminClient>;
 
-  // Password for ALL synthetic accounts is supplied securely by the owner (never hardcoded,
-  // never committed). Enter it via a SecureString in PowerShell (see STAGING-INITIALIZATION.md).
+/** Create (or locate) the synthetic Auth user and return its REAL id. Aborts on unexpected errors. */
+async function provisionAuthUser(admin: Admin, email: string, password: string): Promise<string> {
+  const { data, error } = await admin.auth.admin.createUser({
+    email, password, email_confirm: true, user_metadata: { synthetic: true },
+  });
+  if (!error && data?.user?.id) return data.user.id;
+
+  const msg = error?.message || "";
+  if (!/already|registered|exists/i.test(msg)) {
+    // Unexpected provisioning error — ABORT (do not silently continue).
+    throw new Error(`[seed] ABORT: Auth provisioning failed for ${email}: ${msg}`);
+  }
+  // Already exists → find the real id by listing users (synthetic set is tiny).
+  const { data: list, error: listErr } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
+  if (listErr) throw new Error(`[seed] ABORT: could not list users to resolve ${email}: ${listErr.message}`);
+  const found = list.users.find((u) => (u.email || "").toLowerCase() === email.toLowerCase());
+  if (!found) throw new Error(`[seed] ABORT: ${email} reported as existing but not found via listUsers.`);
+  return found.id;
+}
+
+async function main() {
+  const identity = assertStagingTarget({ requireApiTarget: true }); // staging + API target match
+  await preflightReadOnly(identity);
+
   const seedPassword = (process.env.SEED_USER_PASSWORD || "").trim();
   if (seedPassword.length < 10) {
     console.error("[seed] SEED_USER_PASSWORD must be set (>=10 chars). Aborting — no hardcoded passwords.");
@@ -42,25 +63,21 @@ async function main() {
   const db = getDb();
   const admin = adminClient();
 
-  // 1) Synthetic Supabase Auth users (so JWTs can be issued for login tests)
+  // 1) Provision Auth users and build fixtureId -> realAuthId map.
+  const idMap = new Map<string, string>();
   for (const u of fx.users) {
-    const { error } = await admin.auth.admin.createUser({
-      email: u.email,
-      password: seedPassword,
-      email_confirm: true,
-      user_metadata: { synthetic: true },
-    });
-    if (error && !/already/i.test(error.message)) {
-      console.warn(`[seed] auth user ${u.email}: ${error.message}`);
-    }
+    const realId = await provisionAuthUser(admin, u.email, seedPassword);
+    idMap.set(u.id, realId);
+    console.log(`[seed] auth user ${u.email} -> ${realId}`);
   }
 
-  // 2) App rows (password column is vestigial under Supabase Auth → placeholder)
+  // 2) App user rows keyed by the REAL auth id (so id == auth.uid()).
   for (const u of fx.users) {
+    const realId = idMap.get(u.id)!;
     await db.insert(users).values({
-      id: u.id,
+      id: realId,
       email: u.email,
-      password: "supabase-auth",
+      password: "supabase-auth", // vestigial under Supabase Auth
       firstName: u.firstName ?? null,
       lastName: u.lastName ?? null,
       state: u.state ?? null,
@@ -68,11 +85,17 @@ async function main() {
       profileCompleted: !!u.profileCompleted,
     }).onConflictDoNothing();
   }
+
+  // 3) Dependent records — remap every userId; abort on an unknown fixture id.
+  const mapOrThrow = (fixtureId: string, kind: string): string => {
+    const real = idMap.get(fixtureId);
+    if (!real) throw new Error(`[seed] ABORT: ${kind} references unknown fixture user id ${fixtureId}.`);
+    return real;
+  };
   for (const s of fx.serviceHistory) {
     await db.insert(serviceHistory).values({
-      userId: s.userId,
-      branch: s.branch,
-      component: s.component,
+      userId: mapOrThrow(s.userId, "serviceHistory"),
+      branch: s.branch, component: s.component,
       dateEntered: new Date(s.dateEntered),
       dateSeparated: s.dateSeparated ? new Date(s.dateSeparated) : null,
       mos: s.mos ?? null,
@@ -80,13 +103,13 @@ async function main() {
   }
   for (const m of fx.medicalConditions) {
     await db.insert(medicalConditions).values({
-      userId: m.userId,
+      userId: mapOrThrow(m.userId, "medicalConditions"),
       conditionName: m.conditionName,
       provider: m.provider ?? null,
     });
   }
 
-  console.log("[seed] synthetic staging data inserted.");
+  console.log("[seed] synthetic staging data inserted (auth.users.id == public.users.id).");
   process.exit(0);
 }
 

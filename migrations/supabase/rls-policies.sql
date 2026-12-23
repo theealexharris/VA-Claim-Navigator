@@ -87,8 +87,12 @@ create policy referrals_upd on public.referrals
 drop policy if exists referrals_del on public.referrals;
 create policy referrals_del on public.referrals
   for delete to authenticated using (referrer_id = auth.uid()::text);
--- reward_amount / reward_paid_at / status transitions to "rewarded" are service-role concerns;
--- authenticated updates are already row-scoped to the referrer and cannot touch other users' rows.
+
+-- COLUMN-LEVEL lockdown: reward_amount, reward_paid_at, status, converted_at, referral_code,
+-- referrer_id, referred_user_id are service-role only. An authenticated referrer may update ONLY
+-- referred_email on their own rows — they cannot grant themselves rewards or flip status to rewarded.
+revoke update on public.referrals from authenticated;
+grant update (referred_email) on public.referrals to authenticated;
 
 -- ─── site_stats: aggregate; RLS on, NO policy -> service role only ────────────
 alter table public.site_stats enable row level security;

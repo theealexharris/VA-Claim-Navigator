@@ -41,6 +41,18 @@ function stripPrivilegedUserColumns(row: Record<string, any>): Record<string, an
   return out;
 }
 
+// Referral fields a user must never set/modify directly (reward + payment-related + ownership).
+// Mirrors the column GRANTs in rls-policies.sql. Users may only touch referred_email.
+const PRIVILEGED_REFERRAL_COLUMNS = new Set([
+  'id', 'referrer_id', 'referred_user_id', 'referral_code',
+  'status', 'reward_amount', 'reward_paid_at', 'converted_at', 'created_at',
+]);
+function stripPrivilegedReferralColumns(row: Record<string, any>): Record<string, any> {
+  const out: Record<string, any> = {};
+  for (const [k, v] of Object.entries(row)) if (!PRIVILEGED_REFERRAL_COLUMNS.has(k)) out[k] = v;
+  return out;
+}
+
 /**
  * Supabase Storage Service
  * Implements IStorage using supabase-js (PostgREST) — user JWT client enforces RLS isolation. 
@@ -611,9 +623,14 @@ export class SupabaseStorageService implements IStorage {
   }
 
   async updateReferral(id: string, referral: Partial<any>, accessToken?: string): Promise<any> {
+    // Referral rewards/status are service-authoritative. When a user token is used, strip privileged
+    // fields so a referrer cannot grant themselves rewards or flip status to "rewarded" via the API.
+    let payload = referral as Record<string, any>;
+    if (accessToken) payload = stripPrivilegedReferralColumns(payload);
+    if (Object.keys(payload).length === 0) return undefined;
     const { data, error } = await this.getClient(accessToken)
       .from('referrals')
-      .update(referral)
+      .update(payload)
       .eq('id', id)
       .select()
       .maybeSingle();

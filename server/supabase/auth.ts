@@ -82,6 +82,9 @@ export function requireSupabaseAuth() {
       const session = await getSupabaseSession(req);
       if (!session) return res.status(401).json({ message: "Unauthorized. Please sign in again." });
       (req as any).authSession = session;
+      // Back-compat: existing routes read req.insforgeSession ({ accessToken, user }). The Supabase
+      // session has the same shape, so set it too — routes work unchanged under either provider.
+      (req as any).insforgeSession = session;
       (req as any).user = session.user;
       next();
     } catch (error: any) {
@@ -97,6 +100,7 @@ export function optionalSupabaseAuth() {
     const session = await getSupabaseSession(req).catch(() => null);
     if (session) {
       (req as any).authSession = session;
+      (req as any).insforgeSession = session; // back-compat shape for existing routes
       (req as any).user = session.user;
     }
     next();

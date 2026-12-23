@@ -35,6 +35,11 @@ export function stagingSiteLock() {
   return (req: Request, res: Response, next: NextFunction) => {
     if (!stagingLockEnabled()) return next();
     if (req.path === "/healthz") return next(); // readiness probe must stay reachable
+    // Exempt API and object routes: they carry their own Authorization: Bearer (JWT) and enforce
+    // per-route auth. The Basic site lock uses the same header, so gating /api here would block the
+    // SPA's authenticated calls. The HTML app shell and static assets remain locked (owner-only load);
+    // protected APIs still return 401 without a valid token, and registration is governed separately.
+    if (req.path.startsWith("/api/") || req.path.startsWith("/objects/")) return next();
 
     const header = req.headers.authorization || "";
     if (header.startsWith("Basic ")) {

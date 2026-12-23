@@ -37,22 +37,24 @@ Desktop, then retry.
 > development branch, substitute that exact name everywhere below.
 
 ## 2. Safely obtain the latest development branch
-Pick a working folder (example `C:\vcn-staging`). Clone **only** the dev branch, shallow:
+Your checkout is `C:\Users\Alex Harris\VA-Claim-Navigator-staging-local`. The path contains a space,
+so **always quote it** in PowerShell (`Set-Location "C:\Users\Alex Harris\VA-Claim-Navigator-staging-local"`).
+
+Refresh your existing checkout (recommended — you already have it):
 ```powershell
-cd C:\
-git clone --branch claude/vcn-modernization-1797979802 --single-branch `
-  https://github.com/theealexharris/VA-Claim-Navigator.git vcn-staging
-cd C:\vcn-staging
-git status                       # confirm: On branch claude/vcn-modernization-1797979802
-git log -1 --oneline             # note the commit you're initializing from
-npm install                      # install dependencies
-```
-If you already have the folder, refresh it instead of re-cloning:
-```powershell
-cd C:\vcn-staging
+Set-Location "C:\Users\Alex Harris\VA-Claim-Navigator-staging-local"
 git fetch origin claude/vcn-modernization-1797979802
 git checkout claude/vcn-modernization-1797979802
 git reset --hard origin/claude/vcn-modernization-1797979802   # discards local edits ONLY in this checkout
+git log -1 --oneline                                          # note the commit you're initializing from
+npm install
+```
+If you ever need a fresh clone instead:
+```powershell
+Set-Location "C:\Users\Alex Harris"
+git clone --branch claude/vcn-modernization-1797979802 --single-branch `
+  https://github.com/theealexharris/VA-Claim-Navigator.git VA-Claim-Navigator-staging-local
+Set-Location "C:\Users\Alex Harris\VA-Claim-Navigator-staging-local"
 npm install
 ```
 This checkout is isolated from production; nothing here can deploy or change `main`.
@@ -94,8 +96,10 @@ $env:ALLOW_STAGING_MIGRATION = "true"
 $env:STAGING_DB_HOST_ALLOWLIST = $projectRef      # pins the DB host to YOUR staging project
 $env:STAGING_SUPABASE_PROJECT_REF = $projectRef   # positive identity: must match the DB URL
 ```
-The guard now **requires** both and positively verifies the connection (username `postgres.<ref>`,
-host `*.pooler.supabase.com`, port 5432/6543). It also runs a **read-only preflight** (connection +
+The guard now **requires** both and positively verifies each **parsed** connection component (not a
+substring match): username `postgres.<ref>`, host `*.pooler.supabase.com`, database `postgres`, and port
+— **migration requires the session pooler port 5432**. It also validates that `SUPABASE_URL` matches
+`<ref>.supabase.co` before seed/isolation operations, and runs a **read-only preflight** (connection +
 TLS + public-table snapshot) before any write.
 These live only in the current PowerShell session's memory. Do not write them to a file. Step 9 clears them.
 
@@ -124,7 +128,7 @@ if ($env:SUPABASE_URL  -notmatch [regex]::Escape($projectRef)) { Write-Error "AB
 Only when all three pass, continue.
 
 ## 5. Run migration, RLS policies, storage bucket, and synthetic seed
-All commands run from `C:\vcn-staging` with the Step 3 variables still set.
+All commands run from `C:\Users\Alex Harris\VA-Claim-Navigator-staging-local` with the Step 3 variables still set.
 
 **5a. Schema migration (guarded):**
 ```powershell
@@ -173,6 +177,19 @@ manager, not in a file in the repo.
 `STAGING_LOCK_USER`, `STAGING_LOCK_PASSWORD`, `PUBLIC_REGISTRATION=closed` (or `allowlist` +
 `REGISTRATION_ALLOWLIST`). Leave all `STRIPE_*` and `GHL_*` unset.
 
+**7b-TLS. Trust the Supabase root CA in Render via a Secret File (do NOT disable certificate validation).**
+The runtime verifies the database TLS certificate (`rejectUnauthorized: true`). On Render, provide the same
+Supabase root CA you used locally with `NODE_EXTRA_CA_CERTS` — as a **Secret File**, never by weakening TLS:
+1. Download the CA from the Supabase Dashboard → **Project Settings → Database → SSL Configuration →
+   "Download certificate"** (the `prod-ca-2021.crt` / root CA, PEM text beginning `-----BEGIN CERTIFICATE-----`).
+2. In Render → your staging service → **Environment → Secret Files → Add Secret File**:
+   - **Filename:** `supabase-ca.crt`  (Render mounts it at `/etc/secrets/supabase-ca.crt`)
+   - **Contents:** paste the full PEM certificate text.
+3. In Render → **Environment → Environment Variables**, add:
+   `NODE_EXTRA_CA_CERTS=/etc/secrets/supabase-ca.crt`
+4. Save; Render redeploys. Node now trusts the Supabase CA for the verified TLS connection. **Never** set
+   `NODE_TLS_REJECT_UNAUTHORIZED=0` or `rejectUnauthorized: false` — certificate validation stays ON.
+
 **7c. Deploy** the staging service (your action, when ready). Health Check Path = `/healthz`.
 
 **7d. Smoke test after deploy:**
@@ -187,29 +204,41 @@ curl.exe -s -o NUL -w "register: %{http_code}`n" -X POST -H "Content-Type: appli
 ```
 
 ## 8. Customer document-access isolation tests (including the privileged storage client)
-Run the guarded live isolation suite from `C:\vcn-staging` (Step 3 variables + `SEED_USER_PASSWORD` still set):
+Run the guarded live isolation suite from `C:\Users\Alex Harris\VA-Claim-Navigator-staging-local` (Step 3 variables + `SEED_USER_PASSWORD` still set):
 ```powershell
 npm run test:isolation
 ```
-It verifies, against the real staging project:
+It verifies, against the real staging project (using the **real** Supabase Auth ids resolved at sign-in):
 - **RLS data isolation (ordinary app path):** signed-in user1 reads only their own rows; user1 **cannot** read
   user2's `users` row; user2 **cannot** read user1's `medical_conditions`.
 - **Privilege escalation blocked:** user1 cannot change its own `role`, `subscription_tier`, or
-  `stripe_customer_id` via a self-update.
+  `stripe_customer_id`; a referrer **cannot** self-set `reward_amount` or flip `status` to `rewarded`.
 - **Cross-user claim relationship blocked:** user1 cannot attach a lay statement to user2's claim.
 - **Storage namespacing + privileged-client caveat:** an uploaded object is namespaced under its owner; the
   **privileged admin (secret-key) client can see it (it bypasses RLS)** — which is exactly why ordinary routes
   use the user-scoped client, never the admin client; user2's namespace never contains user1's object; and the
   session-end deletion path removes the object.
 
-Also run the offline schema/policy validator (catches RLS column drift) and the guard tests:
+Then run the **endpoint-level** document-isolation suite against the running staging server (exercises the
+actual authenticated routes for upload, download, listing, deletion, and cross-user attempts — not just
+namespacing). Set `BASE_URL` to your staging URL; the suite fails hard if any setup step fails (no false pass):
 ```powershell
-npm run test:rls        # validates rls-policies.sql against the live schema
-npm run test:guards     # fail-closed identity guard
+$env:BASE_URL = "https://<your-staging>.onrender.com"   # or http://localhost:3000 with staging env
+npm run test:docs
+```
+It verifies: owner can download their own object (200); another user **cannot** (403); unauthenticated
+download of a namespaced object is denied (401); each user's `GET /api/documents` lists only their own
+records; `DELETE /api/documents/:id` on another user's document returns 404; the owner can delete their own.
+
+Also run the offline schema/policy validator and the guard/atomic tests:
+```powershell
+npm run test:rls        # validates rls-policies.sql against the live schema (incl. referral column locks)
+npm run test:guards     # fail-closed, component-based identity guard
+npm run test:atomic     # atomic schema+RLS transaction (failure-injection: RLS failure => full rollback)
 ```
 
-Expected: `ALL PASS — isolation checks`. If any check fails, do **not** proceed to real use; re-apply the RLS
-policies (Step 5b) and re-run.
+Expected: `ALL PASS`. If any check fails, do **not** proceed to real use; re-apply the RLS policies
+(re-run the atomic migration against a fresh DB) and re-run.
 
 ## 9. Clear temporary credentials after migration
 Wipe the in-memory secrets from the PowerShell session as soon as the steps above are done:
@@ -228,7 +257,7 @@ live only in the Render secret store and the Supabase dashboard.
 - The staging database is disposable. To reset: in Supabase **Dashboard → Database**, drop the app tables (or
   use a fresh staging project) and re-run Step 5. No production system is affected.
 - Code rollback: this work lives only on the dev branch; `main` (production) is untouched at all times. To
-  abandon a change, check out the previous commit in your local `C:\vcn-staging` clone.
+  abandon a change, check out the previous commit in your local `C:\Users\Alex Harris\VA-Claim-Navigator-staging-local` clone.
 
 **Common issues:**
 | Symptom | Cause / fix |

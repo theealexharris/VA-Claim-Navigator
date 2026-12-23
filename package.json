@@ -20,7 +20,9 @@
     "test:guards": "tsx server/supabase/testGuards.ts",
     "test:providers": "tsx server/supabase/testProviderSwitch.ts",
     "test:isolation": "tsx server/supabase/testIsolationLive.ts",
-    "test:rls": "tsx server/supabase/testRlsSchema.ts"
+    "test:rls": "tsx server/supabase/testRlsSchema.ts",
+    "test:atomic": "tsx server/supabase/testMigrateAtomic.ts",
+    "test:docs": "tsx server/supabase/testDocIsolationLive.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",

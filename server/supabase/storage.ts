@@ -28,6 +28,19 @@ export async function uploadUserFile(userId: string, filename: string, data: Buf
   return { key: up.path };
 }
 
+/** Download a single object by key. Caller MUST enforce ownership (key prefix) first. */
+export async function downloadUserFile(key: string): Promise<{ buffer: Buffer; contentType?: string }> {
+  const { data, error } = await adminClient().storage.from(BUCKET).download(key);
+  if (error || !data) throw new Error(`[storage] download failed: ${error?.message || "not found"}`);
+  const ab = await data.arrayBuffer();
+  return { buffer: Buffer.from(ab), contentType: (data as any).type || undefined };
+}
+
+/** The per-user object prefix, exported so routes can enforce ownership on serve. */
+export function userObjectPrefix(userId: string): string {
+  return userPrefix(userId);
+}
+
 /** Delete a single object (session-complete path). */
 export async function deleteUserFile(key: string): Promise<void> {
   const { error } = await adminClient().storage.from(BUCKET).remove([key]);
