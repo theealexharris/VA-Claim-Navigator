@@ -87,6 +87,10 @@ async function main() {
   must("request-url response contract { uploadURL, objectPath, metadata }",
     typeof urlRes.body?.uploadURL === "string" && typeof urlRes.body?.objectPath === "string" && !!urlRes.body?.metadata);
 
+  // Supabase uploads REQUIRE auth. A MISSING token must be rejected (401), never stored on temp disk.
+  const putNone = await api("PUT", urlRes.body.uploadURL, { body: Buffer.from("x"), contentType: "text/plain" });
+  must(`PUT with NO token is rejected (401, got ${putNone.status})`, putNone.status === 401 && putNone.body?.success !== true);
+
   // A Supabase upload FAILURE must not masquerade as success: a bogus token must be rejected
   // (401), never return success:true — otherwise the file would persist only on unguarded temp disk.
   const putBad = await api("PUT", urlRes.body.uploadURL, { token: "invalid.jwt.token", body: Buffer.from("x"), contentType: "text/plain" });
@@ -109,6 +113,14 @@ async function main() {
   ok(`other user (u2) CANNOT download u1's object (403, got ${dlCross.status})`, dlCross.status === 403);
   const dlAnon = await api("GET", `/objects/${key}`);
   ok(`unauthenticated download of a namespaced object is denied (401, got ${dlAnon.status})`, dlAnon.status === 401);
+
+  // Non-namespaced /objects paths (the old local-temp fallback) must NOT be served in Supabase mode —
+  // temp files are not owner-tagged, so serving them would allow cross-user access via a guessed path.
+  const nonNs = urlRes.body.objectPath.replace(/^\/objects\//, ""); // uploads/<uuid>/doc-iso.txt
+  const tempProbeOwner = await api("GET", `/objects/${nonNs}`, { token: u1.token });
+  ok(`non-namespaced temp path not served to owner (404, got ${tempProbeOwner.status})`, tempProbeOwner.status === 404);
+  const tempProbeCross = await api("GET", `/objects/${nonNs}`, { token: u2.token });
+  ok(`non-namespaced temp path not served cross-user (404, got ${tempProbeCross.status})`, tempProbeCross.status === 404);
 
   // ── Listing + deletion via /api/documents (real endpoints) ──────────────────
   const d1 = await insertDocRow(u1.token, u1.id, "u1-doc.txt");

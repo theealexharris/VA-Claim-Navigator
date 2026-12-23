@@ -422,6 +422,13 @@ app.put(
 
       const contentType = req.headers['content-type'] || 'application/octet-stream';
 
+      // Supabase mode: uploads REQUIRE authentication. Reject anonymous uploads up front (before any
+      // bytes touch temp disk) — there is no no-token local-temp fallback for persistent storage, and
+      // an unauthenticated file could not be owned or served securely. Insforge/production unchanged.
+      if (isSupabaseBackend() && !accessToken) {
+        return res.status(401).json({ error: 'Authentication required' });
+      }
+
       // Guardrail: ensure temp directory exists before every write
       if (!fs.existsSync(TEMP_UPLOAD_DIR)) {
         fs.mkdirSync(TEMP_UPLOAD_DIR, { recursive: true });
@@ -493,6 +500,9 @@ app.put(
             const r = await uploadUserFile(session.user.id, filename, fileBuffer, contentType);
             uploadResult = { key: r.key };
             responseObjectPath = `/objects/${r.key}`; // namespaced -> ownership-enforced on download
+            // Persisted to the owner-namespaced bucket; remove the temp copy so no unowned plaintext
+            // lingers on local disk (it is never served in Supabase mode, and the engine reads the bucket).
+            try { fs.unlinkSync(serverFilePath); } catch {}
           } catch (sdkErr: any) {
             console.error('[FILE UPLOAD] Supabase storage upload failed:', sdkErr?.message);
             try { fs.unlinkSync(serverFilePath); } catch {}

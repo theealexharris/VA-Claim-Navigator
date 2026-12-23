@@ -1988,7 +1988,12 @@ export async function registerRoutes(
             return res.status(404).json({ error: "File not found" });
           }
         }
-        // Non-namespaced path (in-session temp evidence) falls through to the local temp store.
+        // SECURITY: in Supabase mode we do NOT serve non-namespaced paths from the local temp store.
+        // Temp files are not tagged by owner, so serving them here would allow unauthorized/cross-user
+        // access to another user's uploaded bytes via a guessed /objects/uploads/<uuid> path.
+        // Persistent documents are always stored (and served) under the ownership-checked "u/<id>/"
+        // namespace; authenticated uploads delete their temp copy. Anything else is not retrievable.
+        return res.status(404).json({ error: "File not found" });
       } else {
         try {
           await insforgeStorage.serveFile(filePath, res);

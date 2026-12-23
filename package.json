@@ -24,7 +24,8 @@
     "test:atomic": "tsx server/supabase/testMigrateAtomic.ts",
     "test:docs": "tsx server/supabase/testDocIsolationLive.ts",
     "staging:repair-perms": "tsx server/supabase/repair-permissions.ts",
-    "test:perms": "tsx server/supabase/testRepairPerms.ts"
+    "test:perms": "tsx server/supabase/testRepairPerms.ts",
+    "test:analytics": "tsx server/supabase/testAnalyticsGate.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",

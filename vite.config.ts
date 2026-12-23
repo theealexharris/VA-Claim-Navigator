@@ -3,12 +3,14 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import path from "path";
 import { metaImagesPlugin } from "./vite-plugin-meta-images";
+import { disableAnalyticsPlugin } from "./vite-plugin-disable-analytics";
 
 export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
     metaImagesPlugin(),
+    disableAnalyticsPlugin(),
   ],
   resolve: {
     alias: {

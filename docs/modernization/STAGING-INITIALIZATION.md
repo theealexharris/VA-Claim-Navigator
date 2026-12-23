@@ -198,6 +198,7 @@ manager, not in a file in the repo.
 `BACKEND_PROVIDER=supabase`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY` (the rotated value),
 `SUPABASE_PUBLISHABLE_KEY` (**required** — used by the non-shared auth client for sign-in/verify/refresh so
 customer sessions never contaminate the privileged admin client), `SUPABASE_JWKS_URL`,
+`VITE_DISABLE_ANALYTICS=true` (build env — disables GA/Meta tracking in staging),
 `DATABASE_URL` (transaction pooler **6543** for runtime), `SESSION_SECRET`, `REGULATORY_ADMIN_EMAILS`,
 `STAGING_LOCK_USER`, `STAGING_LOCK_PASSWORD`, `PUBLIC_REGISTRATION=closed` (or `allowlist` +
 `REGISTRATION_ALLOWLIST`). Leave all `STRIPE_*` and `GHL_*` unset.

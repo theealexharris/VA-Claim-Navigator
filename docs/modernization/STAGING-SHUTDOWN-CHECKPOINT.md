@@ -28,12 +28,23 @@ All gated off; staging sets none of the activating credentials:
   sending mail; no SMTP/transactional email is configured.
 - **AI engine:** routed through the Insforge client, which is unconfigured under
   `BACKEND_PROVIDER=supabase`, so no external AI calls occur in staging.
-- **Analytics (GA/Meta pixel):** build-time `VITE_*` analytics keys unset; pixel hosts are also
-  blocked by the environment proxy.
+- **Analytics (GA/Meta pixel):** hardcoded in `client/index.html`, so they are stripped at BUILD time
+  by the `disable-analytics` Vite plugin when `VITE_DISABLE_ANALYTICS=true` (set in the staging build).
+  Verified: staging build emits 0 GA / 0 Meta / 0 noscript-pixel references; production build (flag
+  unset) preserves them unchanged. Set `VITE_DISABLE_ANALYTICS=true` in the Render staging build env.
+
+## Upload / temp-file hardening (staging)
+- Supabase uploads **require authentication** — missing or invalid token → 401 (no bytes persisted);
+  storage error → 502. No anonymous/no-token local-temp fallback for persistent storage.
+- Successful uploads persist to the owner-namespaced `u/<id>/` bucket path and the local temp copy is
+  **deleted**; the response `objectPath` is the namespaced, ownership-checked key.
+- `/objects` in Supabase mode serves ONLY `u/<self>/` namespaced bucket objects (401/403 otherwise);
+  non-namespaced temp paths are never served (404), closing cross-user access via guessed paths.
 
 ## Render configuration (preserve — names only, set values in Render's secret store)
 Runtime web service (staging), Health Check Path `/healthz`, branch = dev branch above:
 `BACKEND_PROVIDER=supabase`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `SUPABASE_PUBLISHABLE_KEY`,
+`VITE_DISABLE_ANALYTICS=true` (build env),
 `SUPABASE_JWKS_URL`, `DATABASE_URL` (transaction pooler **6543**), `SESSION_SECRET`,
 `REGULATORY_ADMIN_EMAILS`, `STAGING_LOCK_USER`, `STAGING_LOCK_PASSWORD`,
 `PUBLIC_REGISTRATION=closed`, `NODE_EXTRA_CA_CERTS=/etc/secrets/supabase-ca.crt` (+ Secret File
