@@ -85,5 +85,35 @@ if (refIns) {
   for (const p of refPrivileged) ok(`referrals.${p} is NOT INSERT-grantable`, !g.includes(p));
 }
 
+// 7) Supabase Data API role grants must be present and correct (clean install).
+ok("grants USAGE on schema public to service_role", /grant usage on schema public to service_role/i.test(sql));
+ok("grants USAGE on schema public to authenticated", /grant usage on schema public to authenticated/i.test(sql));
+ok("grants ALL tables to service_role", /grant all privileges on all tables in schema public to service_role/i.test(sql));
+ok("grants SELECT on users to authenticated", /grant select on public\.users to authenticated/i.test(sql));
+ok("grants SELECT, DELETE on referrals to authenticated", /grant select, delete on public\.referrals to authenticated/i.test(sql));
+ok("does NOT broadly grant insert/update on users to authenticated",
+  !/grant[^;]*\b(insert|update)\b[^;]*on public\.users to authenticated/i.test(sql.replace(/grant update \([^)]*\) on public\.users/gi, "")));
+ok("does NOT broadly grant insert/update on referrals to authenticated",
+  !/grant (select, )?(insert|update)(?!\s*\()[^;]*on public\.referrals to authenticated/i.test(sql));
+ok("revokes all tables from anon", /revoke all on all tables in schema public from anon/i.test(sql));
+ok("does NOT grant anything TO anon", !/grant[^;]*to anon/i.test(sql));
+for (const t of ["service_history", "medical_conditions", "claims", "consultations", "lay_statements", "buddy_statements", "documents", "appeals"]) {
+  ok(`grants CRUD on ${t} to authenticated`, new RegExp(`grant select, insert, update, delete on public\\.${t}\\s+to authenticated`, "i").test(sql));
+}
+
+// 8) The standalone repair file's __GRANTS__ block must stay in sync with the clean-install grants.
+const repair = readFileSync(resolve("migrations/supabase/staging-permission-repair.sql"), "utf8");
+const block = repair.match(/-- __GRANTS_BEGIN__([\s\S]*?)-- __GRANTS_END__/);
+ok("repair file has a __GRANTS__ block", !!block);
+if (block) {
+  const b = block[1];
+  ok("repair grants ALL tables to service_role", /grant all privileges on all tables in schema public to service_role/i.test(b));
+  ok("repair grants SELECT on users to authenticated", /grant select on public\.users to authenticated/i.test(b));
+  ok("repair grants SELECT, DELETE on referrals to authenticated", /grant select, delete on public\.referrals to authenticated/i.test(b));
+  ok("repair revokes site_stats from authenticated", /revoke all on public\.site_stats from authenticated/i.test(b));
+  ok("repair revokes all tables from anon", /revoke all on all tables in schema public from anon/i.test(b));
+  ok("repair does NOT grant to anon", !/grant[^;]*to anon/i.test(b));
+}
+
 console.log(fail === 0 ? "\nALL PASS" : `\n${fail} FAILURE(S)`);
 process.exit(fail === 0 ? 0 : 1);

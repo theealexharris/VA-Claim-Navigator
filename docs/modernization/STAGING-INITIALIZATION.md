@@ -160,6 +160,25 @@ npm run staging:seed
 ```
 Expected: two synthetic Supabase Auth users + matching app rows are created. No real/production data.
 
+**5e. Data API permission repair (REQUIRED for existing projects migrated before this fix).**
+Supabase exposes `public` tables through PostgREST using the `service_role` and `authenticated`
+roles, which must hold table-level GRANTs in addition to RLS. Tables created by our migration (via
+the pooler user) do not get these automatically, so API queries fail with **`permission denied for
+table ...`** (including admin/`service_role` reads). The clean-install `rls-policies.sql` now includes
+the grants; for a database migrated **before** this fix, apply the guarded, idempotent, transactional
+repair (it does **not** reset data, reseed, or disable RLS). With the Step 3 variables still set
+(incl. `SUPABASE_URL`, `STAGING_SUPABASE_PROJECT_REF`, session-pooler `DATABASE_URL` on **5432**):
+```powershell
+Set-Location "C:\Users\Alex Harris\VA-Claim-Navigator-staging-local"
+npm run staging:repair-perms
+```
+It runs the fail-closed staging guard + read-only preflight, prints privilege diagnostics **before**
+and **after**, and applies the grants in one transaction. Re-runnable safely. (Manual alternative:
+`psql "<staging session-pooler 5432>" -f migrations\supabase\staging-permission-repair.sql`.)
+Least-privilege: `service_role` gets full admin; `authenticated` gets only what the app needs (SELECT
+on `users`; SELECT+DELETE on `referrals`; CRUD on the user-owned/claim-child tables); `anon`/`PUBLIC`
+get nothing; `site_stats` stays service-role only; all column restrictions are preserved.
+
 ## 6. Retrieve synthetic test-account credentials securely
 The synthetic logins are:
 - `synthetic.tester1@example.test`
@@ -280,6 +299,7 @@ live only in the Render secret store and the Supabase dashboard.
 | Symptom | Cause / fix |
 |---|---|
 | `staging:migrate` aborts "Production migration is not permitted" | Step 3 opt-ins missing, or `DATABASE_URL` contains `prod/production/live`, or it doesn't match `STAGING_DB_HOST_ALLOWLIST`. Recheck Step 4. |
+| `permission denied for table ...` on API/admin queries (`test:isolation` admin reference query fails) | Supabase Data API role grants are missing on the migrated tables. Run **Step 5e** (`npm run staging:repair-perms`). Idempotent; preserves data and RLS. |
 | `password authentication failed` | Wrong DB password or wrong pooler host/region. Re-copy the Session-pooler string; re-enter the password in Step 3. |
 | Migration hangs / cannot connect | Use the **pooler** host (`...pooler.supabase.com`), not `db.<ref>.supabase.co` (IPv6-only). Session pooler = 5432. |
 | `test:isolation` cross-user check FAILS | RLS policies not applied — re-run Step 5b, confirm policies in Dashboard → Authentication → Policies, re-run. |

@@ -11,6 +11,34 @@
 
 begin;
 
+-- ─── Supabase Data API role grants (REQUIRED) ───────────────────────────────
+-- RLS gates rows, but the PostgREST roles still need table-level privileges. Without these, every
+-- API query fails with "permission denied" — including service_role admin reads. Least-privilege:
+-- service_role (secret key) gets full admin; authenticated gets only what the app needs; anon none.
+grant usage on schema public to service_role;
+grant usage on schema public to authenticated;
+
+grant all privileges on all tables in schema public to service_role;
+grant all privileges on all sequences in schema public to service_role;
+alter default privileges in schema public grant all on tables to service_role;
+alter default privileges in schema public grant all on sequences to service_role;
+
+-- authenticated CRUD on straightforward user-owned + claim-child tables (RLS confines rows):
+grant select, insert, update, delete on public.service_history   to authenticated;
+grant select, insert, update, delete on public.medical_conditions to authenticated;
+grant select, insert, update, delete on public.claims            to authenticated;
+grant select, insert, update, delete on public.consultations     to authenticated;
+grant select, insert, update, delete on public.lay_statements    to authenticated;
+grant select, insert, update, delete on public.buddy_statements  to authenticated;
+grant select, insert, update, delete on public.documents         to authenticated;
+grant select, insert, update, delete on public.appeals           to authenticated;
+-- users: SELECT only (UPDATE is column-restricted below; INSERT/DELETE stay revoked).
+grant select on public.users to authenticated;
+-- referrals: SELECT + DELETE (INSERT/UPDATE are column-restricted below).
+grant select, delete on public.referrals to authenticated;
+-- anon / PUBLIC: no access to application data.
+revoke all on all tables in schema public from anon;
+
 -- ─── users: own-row RLS + COLUMN-LEVEL privilege lockdown ────────────────────
 alter table public.users enable row level security;
 
