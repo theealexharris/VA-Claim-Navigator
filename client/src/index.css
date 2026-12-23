@@ -29,7 +29,10 @@
   
   --color-accent: hsl(var(--accent));
   --color-accent-foreground: hsl(var(--accent-foreground));
-  
+  --color-charcoal: hsl(var(--charcoal));
+  --color-charcoal-foreground: hsl(var(--charcoal-foreground));
+  --color-gold: hsl(var(--gold));
+
   --color-destructive: hsl(var(--destructive));
   --color-destructive-foreground: hsl(var(--destructive-foreground));
   
@@ -83,12 +86,16 @@
   --primary-foreground: 210 40% 98%;
 
   /* Secondary - Muted Gold/Brass */
-  --secondary: 42 45% 55%; /* #cdad5e - adjusted for better contrast if used as bg */
-  --secondary-foreground: 216 45% 22%;
+  --secondary: 41 42% 46%; /* muted gold (slightly deepened for AA) */
+  --secondary-foreground: 216 60% 11%; /* near-black navy for contrast on gold */
+  /* Modernized brand palette: navy (primary), charcoal (neutral), muted gold (accent) */
+  --charcoal: 215 16% 24%; /* #333b47 */
+  --charcoal-foreground: 210 40% 98%;
+  --gold: 41 42% 48%;
 
   /* Muted - Cool Greys */
   --muted: 210 20% 96%;
-  --muted-foreground: 215 16% 47%;
+  --muted-foreground: 215 20% 38%;
 
   /* Accent - Light Blue/Grey mix */
   --accent: 210 20% 96%;
@@ -376,5 +383,20 @@
     margin: 1rem;
     width: calc(100% - 2rem) !important;
     max-width: calc(100% - 2rem) !important;
+  }
+}
+
+/* ── Accessibility (WCAG 2.2 AA) ───────────────────────────────────────── */
+.skip-link{
+  position:absolute; left:-9999px; top:0; z-index:1000;
+  background:hsl(var(--primary)); color:#fff; padding:10px 16px; border-radius:0 0 8px 0;
+  font-weight:600;
+}
+.skip-link:focus{ left:0; outline:3px solid hsl(var(--secondary)); }
+
+@media (prefers-reduced-motion: reduce){
+  *, *::before, *::after{
+    animation-duration:0.001ms !important; animation-iteration-count:1 !important;
+    transition-duration:0.001ms !important; scroll-behavior:auto !important;
   }
 }

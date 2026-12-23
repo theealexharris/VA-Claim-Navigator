@@ -1,5 +1,6 @@
 import { useEffect } from "react";
-import { Switch, Route } from "wouter";
+import { Switch, Route, Router as WouterRouter } from "wouter";
+import { useHashLocation } from "wouter/use-hash-location";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
@@ -29,6 +30,12 @@ import FunnelContacts from "@/pages/FunnelContacts";
 import Notifications from "@/pages/Notifications";
 import ConsultationBooking from "@/pages/ConsultationBooking";
 import BookingCalendar from "@/pages/BookingCalendar";
+import NarrativeBuilder from "@/pages/NarrativeBuilder";
+import RegulatoryLibrary from "@/pages/RegulatoryLibrary";
+import EducationCenter from "@/pages/EducationCenter";
+import SoftwareInfo from "@/pages/SoftwareInfo";
+import PeerConsulting from "@/pages/PeerConsulting";
+import ComplianceCenter from "@/pages/ComplianceCenter";
 import PrivacyPolicy from "@/pages/PrivacyPolicy";
 import TermsOfService from "@/pages/TermsOfService";
 import ComplianceNotice from "@/pages/ComplianceNotice";
@@ -72,6 +79,10 @@ function Router() {
       <Route path="/privacy-policy" component={PrivacyPolicy} />
       <Route path="/terms-of-service" component={TermsOfService} />
       <Route path="/compliance-notice" component={ComplianceNotice} />
+      <Route path="/education" component={EducationCenter} />
+      <Route path="/software" component={SoftwareInfo} />
+      <Route path="/consulting" component={PeerConsulting} />
+      <Route path="/legal" component={ComplianceCenter} />
       {/* ── Affiliate Program Routes (Public + Authenticated) ── */}
       <Route path="/affiliates" component={AffiliatePage} />
       <Route path="/affiliate/login" component={AffiliateLogin} />
@@ -133,6 +144,16 @@ function Router() {
           <BookingCalendar />
         </ProtectedRoute>
       </Route>
+      <Route path="/dashboard/narrative">
+        <ProtectedRoute>
+          <NarrativeBuilder />
+        </ProtectedRoute>
+      </Route>
+      <Route path="/dashboard/regulatory">
+        <ProtectedRoute>
+          <RegulatoryLibrary />
+        </ProtectedRoute>
+      </Route>
       <Route path="/dashboard/coach">
         <ProtectedRoute>
           <Coach />
@@ -186,8 +207,15 @@ function App() {
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <TooltipProvider>
+          <a href="#main-content" className="skip-link">Skip to main content</a>
           <Toaster />
-          <Router />
+          {import.meta.env.VITE_HASH_ROUTER === "1" ? (
+            <WouterRouter hook={useHashLocation}>
+              <Router />
+            </WouterRouter>
+          ) : (
+            <Router />
+          )}
         </TooltipProvider>
       </AuthProvider>
     </QueryClientProvider>

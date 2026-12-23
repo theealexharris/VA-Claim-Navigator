@@ -1,0 +1,48 @@
+{
+  "_comment": "SYNTHETIC fixture for the INTERNAL original (claim-directed) statement model. No real veteran data. Internal development/testing only; production-restricted (directive §10, §15, §18).",
+  "templateId": "original-claim-directed-statement",
+  "version": "1.0",
+  "productionRestricted": true,
+  "addressedTo": "{{synthetic.addressee}}",
+  "formReference": "{{synthetic.formReference}}",
+  "veteranName": "Jordan A. Sample",
+  "phone": "(555) 010-0100",
+  "email": "jordan.sample@example.com",
+  "branch": "Sample Branch",
+  "records": {
+    "status": "no",
+    "includeStatement": true,
+    "requested": "Sample category of personal records",
+    "dateRequested": "2024-01-15",
+    "received": "A portion of the requested records",
+    "stillUnavailable": "Some requested records",
+    "userExplanation": "Synthetic explanation supplied by the user."
+  },
+  "primaryClaims": [
+    {
+      "index": 1,
+      "conditionName": "{{synthetic.conditionName}}",
+      "theory": ["direct", "secondary"],
+      "functionalLossNarrative": "Synthetic functional-loss narrative for testing only.",
+      "diagnosticCode": "{{synthetic.diagnosticCode}}",
+      "requestedRating": "{{synthetic.requestedRating}}",
+      "exhibitRefs": ["A", "B"]
+    }
+  ],
+  "secondaryClaims": [],
+  "mentalHealthProof": false,
+  "legalFramework": "{{synthetic.legalFramework — verified citations only}}",
+  "conclusion": "{{synthetic.conclusion}}",
+  "masterEvidenceIndex": [
+    {
+      "id": "A",
+      "title": "Sample Service Documentation",
+      "type": "service-documentation",
+      "sourceFilename": "sample-service-doc.pdf",
+      "pageStart": 1,
+      "pageEnd": 4,
+      "description": "Service documentation identified by the user.",
+      "correspondingClaims": [1]
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "_comment": "SYNTHETIC eCFR-shaped fixture for testing the ingestion PARSERS only. These are NOT real regulatory contents and must never be presented as authoritative. Real data comes only from the live eCFR ingestion.",
+  "structure": {
+    "type": "title", "identifier": "38", "children": [
+      { "type": "chapter", "identifier": "I", "children": [
+        { "type": "part", "identifier": "4", "label": "Part 4 — Schedule for Rating Disabilities", "children": [
+          { "type": "subpart", "identifier": "A", "children": [
+            { "type": "section", "identifier": "4.1", "label_description": "Essentials of evaluative rating." },
+            { "type": "section", "identifier": "4.2", "label_description": "Interpretation of examination reports." }
+          ]},
+          { "type": "subpart", "identifier": "B", "children": [
+            { "type": "section", "identifier": "4.71a", "label_description": "Schedule of ratings—musculoskeletal system." }
+          ]}
+        ]},
+        { "type": "part", "identifier": "5", "children": [
+          { "type": "section", "identifier": "5.1", "label_description": "Should NOT be ingested (outside Part 4)." }
+        ]}
+      ]}
+    ]
+  },
+  "part4Xml": "<DIV><HEAD>§ 4.71a Schedule of ratings—musculoskeletal system.</HEAD>\n9999  Synthetic Test Condition (not a real code).\n</DIV>"
+}

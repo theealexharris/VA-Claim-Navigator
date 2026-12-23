@@ -16,6 +16,8 @@ import {
 import { insforgeStorage } from "./insforge-storage";
 import * as affiliateStore from "./affiliateStore";
 import { sendMail } from "./mailer";
+import { registerNarrativeRoutes } from "./documents/narrativeRoutes";
+import { registerRegulatoryRoutes } from "./regulatory/regulatoryRoutes";
 import { z } from "zod";
 import { insertUserSchema, insertServiceHistorySchema, insertMedicalConditionSchema, insertClaimSchema, insertLayStatementSchema, insertBuddyStatementSchema, insertAppealSchema, insertReferralSchema, insertConsultationSchema, type User } from "@shared/schema";
 import { getFeatureResearch, getConditionGuidance, generateLayStatementDraft, generateBuddyStatementTemplate, generateClaimMemorandum, analyzeMedicalRecords, type FeatureType, type ClaimMemorandumData } from "./ai-service";
@@ -2285,6 +2287,12 @@ export async function registerRoutes(
       return res.status(500).json({ message: "Could not process your booking. Please try again." });
     }
   });
+
+  // Public Personal Narrative — editable preview + DOCX/PDF export (neutral template only).
+  registerNarrativeRoutes(app);
+
+  // Regulatory reference library (verified-only) + admin update mechanism.
+  registerRegulatoryRoutes(app);
 
   return httpServer;
 }

@@ -37,7 +37,7 @@ export function Footer() {
           </div>
           
           <div>
-            <h4 className="font-serif font-bold mb-4 text-secondary">Platform</h4>
+            <h4 className="font-serif font-bold mb-4 text-[#e4ca79]">Platform</h4>
             <ul className="space-y-2">
               <li><a href="#how-it-works" onClick={(e) => handleSectionClick(e, 'how-it-works')} className="text-primary-foreground/80 hover:text-white transition-colors cursor-pointer">How It Works</a></li>
               <li><a href="#output-preview" onClick={(e) => handleSectionClick(e, 'output-preview')} className="text-primary-foreground/80 hover:text-white transition-colors cursor-pointer">Output Preview</a></li>
@@ -58,7 +58,7 @@ export function Footer() {
           </div>
           
           <div>
-            <h4 className="font-serif font-bold mb-4 text-secondary">Legal</h4>
+            <h4 className="font-serif font-bold mb-4 text-[#e4ca79]">Legal</h4>
             <ul className="space-y-2">
               <li><Link href="/privacy-policy" className="text-primary-foreground/80 hover:text-white transition-colors">Privacy Policy</Link></li>
               <li><Link href="/terms-of-service" className="text-primary-foreground/80 hover:text-white transition-colors">Terms of Service and Conditions</Link></li>

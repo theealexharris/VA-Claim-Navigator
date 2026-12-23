@@ -1,0 +1,18 @@
+[
+  {
+    "datasetVersion": "1.0.0+2026-12-21",
+    "status": "ingested",
+    "title": 38,
+    "part": 4,
+    "sourceApi": "https://www.ecfr.gov/api/versioner/v1",
+    "effectiveDate": "2026-12-21",
+    "eCFRIssueDate": "2026-12-21",
+    "ingestedAt": "2026-12-22T23:49:12.480Z",
+    "sectionCount": 97,
+    "diagnosticCodeCount": 835,
+    "checksum": "4ed4b9ad68152310f7da23a9c45b14a81acde679a8d0783b538dc2a0590a0729",
+    "coverageNotice": "Imported (manual) from the official 38 C.F.R. Part 4 PDF for effective date 2026-12-21. Section index + verbatim section bodies verified; diagnostic-code index parsed conservatively (criteria preserved verbatim in section bodies).",
+    "importMethod": "manual",
+    "recordedAt": "2026-12-22T23:49:12.497Z"
+  }
+]

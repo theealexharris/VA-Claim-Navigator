@@ -1,0 +1,69 @@
+{
+  "_comment": "SYNTHETIC test fixture for the public Personal Military Service Narrative template. No real veteran data. Use for automated tests and demos only (directive §10, §18).",
+  "templateId": "public-personal-military-service-narrative",
+  "version": "1.0",
+  "personal": {
+    "fullName": "Jordan A. Sample",
+    "phone": "(555) 010-0100",
+    "email": "jordan.sample@example.com",
+    "city": "Anytown",
+    "state": "TX",
+    "ssnLast4": "0000"
+  },
+  "service": {
+    "branch": "Sample Branch",
+    "component": "Active Duty",
+    "startDate": "2010-06-01",
+    "endDate": "2016-06-01",
+    "hasDD214": true
+  },
+  "experiences": {
+    "body": "This is synthetic user-authored background text used only for testing the renderer. It contains no real personal information and no medical or legal conclusions."
+  },
+  "records": {
+    "status": "no",
+    "includeStatement": true,
+    "requested": "Sample category of personal records",
+    "dateRequested": "2024-01-15",
+    "received": "A portion of the requested records",
+    "stillUnavailable": "Some requested records",
+    "userExplanation": "Synthetic explanation text supplied by the user."
+  },
+  "observations": {
+    "body": "Synthetic observations text for testing. No diagnoses or causation."
+  },
+  "additional": {
+    "body": "Synthetic additional information for testing."
+  },
+  "exhibits": [
+    {
+      "id": "A",
+      "title": "Sample Service Documentation",
+      "type": "service-documentation",
+      "sourceFilename": "sample-service-doc.pdf",
+      "date": "2016-06-01",
+      "pageStart": 1,
+      "pageEnd": 4,
+      "description": "Service documentation identified by the user.",
+      "notes": "Synthetic note."
+    },
+    {
+      "id": "B",
+      "title": "Sample Medical Record",
+      "type": "medical-record",
+      "sourceFilename": "sample-medical.pdf",
+      "pageStart": 1,
+      "pageEnd": 2,
+      "description": "Medical record identified by the user."
+    }
+  ],
+  "verification": {
+    "statement": "I have reviewed this document and it reflects my own information.",
+    "confirmed": true,
+    "confirmedAt": "2026-12-22T00:00:00Z"
+  },
+  "signature": {
+    "name": "Jordan A. Sample",
+    "date": "2026-12-22"
+  }
+}

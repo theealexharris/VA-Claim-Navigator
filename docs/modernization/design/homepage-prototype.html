@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>VA Claim Navigator — Visual Direction Prototype</title>
+<style>
+  :root{
+    --navy:#1e3a5f; --navy-700:#16304f; --charcoal:#333b47; --gold:#b8932f; --gold-soft:#cdb06a;
+    --bg:#ffffff; --bg-soft:#f4f6f8; --line:#e6e9ee; --ink:#273041; --muted:#5b6678;
+  }
+  *{box-sizing:border-box} body{margin:0;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:var(--ink);background:var(--bg)}
+  .serif{font-family:Georgia,'Times New Roman',serif}
+  header.nav{display:flex;align-items:center;justify-content:space-between;padding:16px 40px;border-bottom:1px solid var(--line);position:sticky;top:0;background:#fff}
+  .brand{font-family:Georgia,serif;font-weight:700;color:var(--navy);font-size:20px}
+  .brand sup{color:var(--gold)}
+  nav a{color:var(--charcoal);text-decoration:none;margin:0 14px;font-size:14px;font-weight:500}
+  .btn{display:inline-block;border-radius:8px;padding:11px 18px;font-weight:700;font-size:14px;text-decoration:none;cursor:pointer;border:0}
+  .btn-gold{background:var(--gold);color:#1b1b1b}
+  .btn-navy{background:var(--navy);color:#fff}
+  .btn-ghost{background:#fff;color:var(--navy);border:1.5px solid var(--navy)}
+  /* HERO */
+  .hero{background:linear-gradient(160deg,var(--navy) 0%,var(--navy-700) 100%);color:#fff;padding:70px 40px}
+  .hero .wrap{max-width:1120px;margin:0 auto;display:grid;grid-template-columns:1.05fr .95fr;gap:48px;align-items:center}
+  .pill{display:inline-block;background:rgba(184,147,47,.18);border:1px solid rgba(184,147,47,.4);color:var(--gold-soft);font-size:12.5px;font-weight:600;padding:6px 12px;border-radius:999px;margin-bottom:18px}
+  .hero h1{font-family:Georgia,serif;font-size:46px;line-height:1.08;margin:0 0 16px}
+  .hero h1 .accent{color:var(--gold-soft)}
+  .hero p{color:#d7deea;font-size:17px;line-height:1.6;margin:0 0 26px;max-width:560px}
+  .cta-row{display:flex;gap:12px;flex-wrap:wrap}
+  .trust{margin-top:22px;color:#9fb0c8;font-size:13px}
+  /* card: reg library preview */
+  .panel{background:#fff;border-radius:16px;box-shadow:0 24px 60px rgba(0,0,0,.28);overflow:hidden;color:var(--ink)}
+  .panel .bar{display:flex;gap:6px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line);background:#fafbfc}
+  .dot{width:10px;height:10px;border-radius:50%} .r{background:#ef6a5e}.y{background:#f4bf4f}.g{background:#56c271}
+  .panel .bar .lbl{margin-left:8px;font-size:11px;color:#8a94a6;font-family:ui-monospace,monospace}
+  .panel .body{padding:18px}
+  .verified{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;background:#eef7f0;border:1px solid #cce7d4;border-radius:10px;padding:10px 12px;font-size:12.5px;margin-bottom:14px}
+  .verified b{color:#1f7a3d}
+  .search{display:flex;gap:8px;margin-bottom:12px}
+  .search input{flex:1;border:1px solid var(--line);border-radius:8px;padding:9px 11px;font-size:13px}
+  .search .btn{padding:9px 14px}
+  .res{border:1px solid var(--line);border-radius:8px;padding:9px 11px;font-size:13px;margin-bottom:7px}
+  .res .code{font-family:ui-monospace,monospace;font-weight:700;color:var(--navy)}
+  /* services */
+  section.svc{max-width:1120px;margin:0 auto;padding:56px 40px}
+  .eyebrow{color:var(--gold);font-weight:700;letter-spacing:.08em;font-size:12.5px;text-transform:uppercase;text-align:center}
+  h2.sec{font-family:Georgia,serif;color:var(--navy);text-align:center;font-size:32px;margin:6px 0 8px}
+  .sub{text-align:center;color:var(--muted);max-width:620px;margin:0 auto 34px}
+  .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
+  .svc-card{border:1px solid var(--line);border-radius:14px;padding:26px;background:#fff}
+  .svc-card.featured{border-color:var(--gold);box-shadow:0 8px 28px rgba(184,147,47,.12)}
+  .svc-ico{width:46px;height:46px;border-radius:11px;background:rgba(30,58,95,.08);display:flex;align-items:center;justify-content:center;color:var(--navy);font-weight:800;margin-bottom:14px}
+  .svc-card h3{font-family:Georgia,serif;color:var(--navy);margin:0 0 8px;font-size:20px}
+  .svc-card p{color:var(--muted);font-size:14px;line-height:1.55;margin:0 0 16px}
+  .tag{display:inline-block;background:var(--bg-soft);color:var(--charcoal);font-size:12px;font-weight:600;border-radius:999px;padding:4px 10px;margin:2px 4px 0 0}
+  .note{font-size:12px;color:var(--muted);margin-top:10px}
+  footer{background:var(--charcoal);color:#cfd6e0;padding:26px 40px;font-size:12.5px;text-align:center}
+</style>
+</head>
+<body>
+  <header class="nav">
+    <div class="brand">VA Claim Navigator<sup>™</sup></div>
+    <nav>
+      <a href="#">How It Works</a><a href="#">Software</a><a href="#">Education</a>
+      <a href="#">Regulatory Library</a><a href="#">Peer Consulting</a><a href="#">Contact</a>
+    </nav>
+    <div><a class="btn btn-ghost" href="#" style="margin-right:8px">Log In</a><a class="btn btn-gold" href="#">Get Started</a></div>
+  </header>
+
+  <div class="hero">
+    <div class="wrap">
+      <div>
+        <span class="pill">Independent · Veteran-focused · You stay in control</span>
+        <h1 class="serif">Your Service. Your Story. <span class="accent">Your Control.</span></h1>
+        <p>Independent veteran education, personal information organization, and self-service technology designed to help veterans better understand publicly available resources and manage their own information.</p>
+        <div class="cta-row">
+          <a class="btn btn-gold" href="#">Explore Free Resources</a>
+          <a class="btn btn-ghost" style="background:transparent;color:#fff;border-color:rgba(255,255,255,.5)" href="#">View Software Demo</a>
+          <a class="btn btn-ghost" style="background:transparent;color:#fff;border-color:rgba(255,255,255,.5)" href="#">Explore Peer-to-Peer Consulting</a>
+        </div>
+        <div class="trust">Not affiliated with or endorsed by the U.S. Department of Veterans Affairs. No outcome is guaranteed.</div>
+      </div>
+
+      <div class="panel">
+        <div class="bar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span><span class="lbl">regulatory-reference-library</span></div>
+        <div class="body">
+          <div class="verified">
+            <span>✅ <b>Verified dataset</b></span><span>Effective <b>2026-12-21</b></span>
+            <span>v1.0.0+2026-12-21</span><span>97 sections · 835 diagnostic codes</span>
+          </div>
+          <div class="search"><input value="musculoskeletal" readonly /><span class="btn btn-gold">Search</span></div>
+          <div class="res"><span class="code">§ 4.71a</span> — Schedule of ratings—musculoskeletal system</div>
+          <div class="res"><span class="code">DC 5003</span> — Degenerative arthritis, other than post-traumatic <span style="color:#8a94a6">→ § 4.71a</span></div>
+          <div class="res"><span class="code">DC 9411</span> — Posttraumatic stress disorder <span style="color:#8a94a6">→ § 4.130</span></div>
+          <div class="res"><span class="code">DC 8045</span> — Residuals of traumatic brain injury (TBI) <span style="color:#8a94a6">→ § 4.124a</span></div>
+          <div style="font-size:11.5px;color:#8a94a6;margin-top:8px">Unknown codes return an explicit "unverified" notice — never a guess.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <section class="svc">
+    <div class="eyebrow">What we offer</div>
+    <h2 class="sec serif">Three ways to move forward</h2>
+    <p class="sub">Transparent service categories. You choose what fits — and you always keep control of your own information.</p>
+    <div class="cards">
+      <div class="svc-card">
+        <div class="svc-ico">1</div>
+        <h3>Veteran Empowerment Toolkit</h3>
+        <p>Free general VA disability process education, publicly available regulatory resources, an organization checklist, and an introductory software demo.</p>
+        <span class="tag">Education</span><span class="tag">Regulatory library</span><span class="tag">Webinar</span>
+        <div class="note">Free.</div>
+      </div>
+      <div class="svc-card featured">
+        <div class="svc-ico" style="background:rgba(184,147,47,.15);color:var(--gold)">2</div>
+        <h3>VA Claim Navigator Software</h3>
+        <p>Guided personal narrative builder, document organization, dynamic Master Evidence Index, and Word/PDF export — your information, user-controlled.</p>
+        <span class="tag">Self-service</span><span class="tag">Word &amp; PDF</span><span class="tag">Exhibit index</span>
+        <div class="note">Pricing shown on request — checkout managed separately.</div>
+      </div>
+      <div class="svc-card">
+        <div class="svc-ico">3</div>
+        <h3>Peer-to-Peer Consulting</h3>
+        <p>Independent veteran-to-veteran educational support and general process orientation. Non-clinical, non-legal, non-representational.</p>
+        <span class="tag">Peer support</span><span class="tag">Education</span>
+        <div class="note">Availability by request — not yet available for purchase.</div>
+      </div>
+    </div>
+  </section>
+
+  <footer>VA Claim Navigator™ · Pinnacle AI Consulting — Independent private platform, not affiliated with the U.S. Department of Veterans Affairs. Visual direction prototype for owner review.</footer>
+</body>
+</html>

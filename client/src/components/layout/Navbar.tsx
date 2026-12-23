@@ -29,11 +29,12 @@ export function Navbar() {
         </Link>
 
         {/* Desktop Nav */}
-        <div className="hidden md:flex items-center gap-8">
+        <div className="hidden md:flex items-center gap-6">
           <a href="#how-it-works" onClick={(e) => scrollToSection(e, 'how-it-works')} className="font-semibold text-primary hover:text-primary/80 transition-colors cursor-pointer">How It Works</a>
-          <a href="#output-preview" onClick={(e) => scrollToSection(e, 'output-preview')} className="font-semibold text-primary hover:text-primary/80 transition-colors cursor-pointer">Output Preview</a>
-          <a href="#pricing" onClick={(e) => scrollToSection(e, 'pricing')} className="font-semibold text-primary hover:text-primary/80 transition-colors cursor-pointer">Pricing</a>
-          <a href="#faq" onClick={(e) => scrollToSection(e, 'faq')} className="font-semibold text-primary hover:text-primary/80 transition-colors cursor-pointer">FAQ</a>
+          <Link href="/software" className="font-semibold text-primary hover:text-primary/80 transition-colors cursor-pointer">Software</Link>
+          <Link href="/education" className="font-semibold text-primary hover:text-primary/80 transition-colors cursor-pointer">Education</Link>
+          <Link href="/consulting" className="font-semibold text-primary hover:text-primary/80 transition-colors cursor-pointer">Consulting</Link>
+          <Link href="/legal" className="font-semibold text-primary hover:text-primary/80 transition-colors cursor-pointer">Legal</Link>
           <button onClick={() => setContactOpen(true)} className="font-semibold text-primary hover:text-primary/80 transition-colors cursor-pointer bg-transparent border-none p-0">Contact Us</button>
           <div className="flex items-center gap-4 ml-4">
             <Link href="/login">
@@ -62,9 +63,10 @@ export function Navbar() {
             <SheetContent>
               <div className="flex flex-col gap-6 mt-8">
                 <a href="#how-it-works" onClick={(e) => scrollToSection(e, 'how-it-works')} className="text-lg font-medium cursor-pointer">How It Works</a>
-                <a href="#output-preview" onClick={(e) => scrollToSection(e, 'output-preview')} className="text-lg font-medium cursor-pointer">Output Preview</a>
-                <a href="#pricing" onClick={(e) => scrollToSection(e, 'pricing')} className="text-lg font-medium cursor-pointer">Pricing</a>
-                <a href="#faq" onClick={(e) => scrollToSection(e, 'faq')} className="text-lg font-medium cursor-pointer">FAQ</a>
+                <Link href="/software" className="text-lg font-medium cursor-pointer">Software</Link>
+                <Link href="/education" className="text-lg font-medium cursor-pointer">Education</Link>
+                <Link href="/consulting" className="text-lg font-medium cursor-pointer">Consulting</Link>
+                <Link href="/legal" className="text-lg font-medium cursor-pointer">Legal</Link>
                 <button onClick={() => setContactOpen(true)} className="text-lg font-medium cursor-pointer bg-transparent border-none p-0 text-left">Contact Us</button>
                 <Link href="/login">
                   <span className="block w-full">
