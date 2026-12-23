@@ -13,3 +13,6 @@ vite.config.ts.*
 temp-uploads
 tmp/
 docs/modernization/design/screens/
+
+# Allow the secrets-free staging template (contains no secrets)
+!.env.staging.example
