@@ -330,7 +330,7 @@ export class SupabaseStorageService implements IStorage {
       .maybeSingle();
 
     if (error) return undefined;
-    return data || undefined;
+    return rowToCamel(data); // camelCase so the route's existing.userId ownership check works
   }
 
   async getLayStatementsByClaim(claimId: string, accessToken?: string): Promise<any[]> {
@@ -396,7 +396,7 @@ export class SupabaseStorageService implements IStorage {
       .maybeSingle();
 
     if (error) return undefined;
-    return data || undefined;
+    return rowToCamel(data); // camelCase so the route's existing.userId ownership check works
   }
 
   async getBuddyStatementsByClaim(claimId: string, accessToken?: string): Promise<any[]> {
@@ -516,7 +516,7 @@ export class SupabaseStorageService implements IStorage {
       .maybeSingle();
 
     if (error) return undefined;
-    return data || undefined;
+    return rowToCamel(data); // camelCase so the route's appeal.userId ownership check works
   }
 
   async createAppeal(appeal: any, accessToken?: string): Promise<any> {
@@ -712,7 +712,7 @@ export class SupabaseStorageService implements IStorage {
       .maybeSingle();
 
     if (error) return undefined;
-    return data || undefined;
+    return rowToCamel(data); // camelCase so the route's consultation.userId ownership check works
   }
 
   async createConsultation(consultation: any, accessToken?: string): Promise<any> {

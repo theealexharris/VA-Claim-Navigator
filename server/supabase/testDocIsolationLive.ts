@@ -139,8 +139,14 @@ async function main() {
   const stillThere = await api("GET", "/api/documents", { token: u1.token });
   ok("u1's document still present after cross-user delete attempt", Array.isArray(stillThere.body) && stillThere.body.some((d: any) => d.id === d1));
 
+  // Document-RECORD deletion (DELETE /api/documents/:id) — distinct from physical storage-object
+  // deletion (the uploaded bucket object `key`, removed via deleteUserFiles below). This asserts the
+  // DB record lifecycle specifically: the owner can delete it, and it is then gone from the listing.
   const delOwn = await api("DELETE", `/api/documents/${d1}`, { token: u1.token });
-  ok(`u1 CAN delete own document (200, got ${delOwn.status})`, delOwn.status === 200);
+  ok(`u1 CAN delete own document RECORD (200, got ${delOwn.status})`, delOwn.status === 200);
+  const afterDel = await api("GET", "/api/documents", { token: u1.token });
+  ok("deleted document record is no longer present in u1's listing",
+    Array.isArray(afterDel.body) && !afterDel.body.some((d: any) => d.id === d1));
 
   // Cleanup
   const admin = adminClient();

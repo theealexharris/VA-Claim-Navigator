@@ -15,9 +15,12 @@
   - Client build, local Supabase server startup, owner-only staging lock, both synthetic users
     authenticating through the real app — all SUCCESSFUL.
 - **Pending (owner to confirm):**
-  - **Live document-isolation suite** (`npm run test:docs`): the endpoint mismatch is fixed
-    (`/api/uploads/request-url`), plus fail-closed Supabase upload + full response-contract and
-    ownership assertions. Awaiting a clean owner re-run.
+  - **Live document-isolation suite** (`npm run test:docs`): endpoint mismatch fixed
+    (`/api/uploads/request-url`), fail-closed Supabase upload, and the owner-delete 404 fixed
+    (snake_case→camelCase read mapping so `existing.userId` ownership checks resolve). Mapping audited
+    and applied to all single-record getters feeding `.userId` checks (documents, claims, lay/buddy
+    statements, appeals, consultations); users/referrals left untouched (special handling). Awaiting a
+    clean owner re-run (expected 13/13).
   - Go/no-go staging readiness sign-off.
 
 ## External integrations — INACTIVE in staging (verified)
