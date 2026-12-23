@@ -27,6 +27,14 @@ interface Fixtures {
 async function main() {
   assertStagingTarget(); // fail-closed: staging only
 
+  // Password for ALL synthetic accounts is supplied securely by the owner (never hardcoded,
+  // never committed). Enter it via a SecureString in PowerShell (see STAGING-INITIALIZATION.md).
+  const seedPassword = (process.env.SEED_USER_PASSWORD || "").trim();
+  if (seedPassword.length < 10) {
+    console.error("[seed] SEED_USER_PASSWORD must be set (>=10 chars). Aborting — no hardcoded passwords.");
+    process.exit(1);
+  }
+
   const file = resolve("docs/modernization/fixtures/synthetic-staging.json");
   const fx = JSON.parse(readFileSync(file, "utf8")) as Fixtures;
   const db = getDb();
@@ -36,7 +44,7 @@ async function main() {
   for (const u of fx.users) {
     const { error } = await admin.auth.admin.createUser({
       email: u.email,
-      password: "Synthetic-Pw-" + u.id.slice(-4) + "!",
+      password: seedPassword,
       email_confirm: true,
       user_metadata: { synthetic: true },
     });
