@@ -14,8 +14,11 @@ import { WebhookHandlers } from './webhookHandlers';
 import { TEMP_UPLOAD_DIR } from './constants';
 
 // ─── Required env-var startup guard ─────────────────────────────────────────
-// In production both vars must be set. In dev we warn so the dev loop isn't broken.
-const REQUIRED_ENV = ["SESSION_SECRET", "DATABASE_URL"];
+// SESSION_SECRET is required in production. DATABASE_URL is intentionally NOT required:
+// the app uses the Insforge SDK for all database access (see server/db.ts). Keeping it
+// optional lets an isolated staging deployment run on a separate Insforge project without
+// any production/direct Postgres connection. Production is unaffected (it still sets it).
+const REQUIRED_ENV = ["SESSION_SECRET"];
 const missingEnv = REQUIRED_ENV.filter((k) => !process.env[k]);
 if (missingEnv.length > 0) {
   const msg = `[STARTUP] Missing required environment variable(s): ${missingEnv.join(", ")}`;

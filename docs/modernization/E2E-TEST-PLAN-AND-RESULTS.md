@@ -22,6 +22,16 @@ Insforge). Synthetic data only. No production systems touched.
 | 19 | Restricted functionality enforcement (legacy + new) | Restricted internal model (`PRODUCTION_RESTRICTED = true`) is **imported by no route**; narrative + regulatory-admin routes auth-gated |
 | 20 | Runtime data transmission / external AI | External AI lives only in `server/ai-service.ts` via the Insforge AI gateway (`anthropic/claude-sonnet-4.5` primary, `openai/gpt-4o-mini` fallback). **Regulatory citations are NOT AI-generated** (verified dataset). Disclosed in draft Privacy Policy + Automated Technology Disclosure. ⚖️ |
 
+### Production start pre-flight (runtime-verified, local)
+Booted the server exactly as Render will (`NODE_ENV=production`, `npm run start`) with staging-style
+isolated creds (dummy Insforge key + unreachable base URL, no DATABASE_URL, no Stripe, no GHL):
+- Server starts and listens; serves the built client (homepage **HTTP 200**, correct `<title>`). ✔
+- `GET /api/regulatory/manifest` → verified dataset; `GET /api/regulatory/search?q=tinnitus` → 6260 / §4.87. ✔
+- **`GET /api/auth/me` with no token → HTTP 401** (unauthorized API prevention, item 17). ✔
+- **`POST /api/admin/regulatory/update` with no auth → HTTP 401** (admin gating, items 16/19). ✔
+- Confirmed the app boots **without** `DATABASE_URL` (Insforge SDK is the DB), so staging never needs a
+  direct production/Postgres connection.
+
 ### Document generation (synthetic fixtures)
 - Exhibit auto-lettering (A–Z, A1…), page-reference validation, verification-gated export, dynamic Master
   Evidence Index, DOCX + PDF rendering — covered by `testPhase2` (13/13).
