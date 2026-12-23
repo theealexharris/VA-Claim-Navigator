@@ -502,7 +502,7 @@ export default function LandingPage() {
 
               {/* ─ Middle column: Real Document Output (walk-away value) ─ */}
               <div className="z-10">
-                <h2 className="text-sm font-bold text-secondary uppercase tracking-wider mb-2">
+                <h2 className="text-sm font-bold text-[#7a5f16] uppercase tracking-wider mb-2">
                   REAL DOCUMENT OUTPUT
                 </h2>
                 <h3 className="text-2xl md:text-3xl font-serif font-bold text-primary mb-4">
@@ -544,7 +544,7 @@ export default function LandingPage() {
                     <div className="h-2.5 w-2.5 rounded-full bg-red-400/70" />
                     <div className="h-2.5 w-2.5 rounded-full bg-yellow-400/70" />
                     <div className="h-2.5 w-2.5 rounded-full bg-green-400/70" />
-                    <span className="ml-2 text-[10px] text-muted-foreground/60 font-mono">
+                    <span className="ml-2 text-[10px] text-muted-foreground font-mono">
                       supplemental-statement-sample.pdf
                     </span>
                   </div>
@@ -554,8 +554,8 @@ export default function LandingPage() {
                     {/* Diagonal SAMPLE ONLY watermark */}
                     <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-10 overflow-hidden">
                       <span
-                        className="font-bold text-gray-200 select-none whitespace-nowrap"
-                        style={{ fontSize: '52px', transform: 'rotate(-35deg)', letterSpacing: '0.08em', opacity: 0.7 }}
+                        aria-hidden="true" className="font-bold select-none whitespace-nowrap"
+                        style={{ fontSize: '52px', transform: 'rotate(-35deg)', letterSpacing: '0.08em', color: '#8c8f99' }}
                       >
                         SAMPLE ONLY
                       </span>
@@ -721,7 +721,7 @@ export default function LandingPage() {
               {/* ── Left: The Solution ── */}
               <div id="features">
                 <div className="mb-8">
-                  <h2 className="text-sm font-bold text-secondary uppercase tracking-wider mb-2">
+                  <h2 className="text-sm font-bold text-[#7a5f16] uppercase tracking-wider mb-2">
                     THE SOLUTION
                   </h2>
                   <h3 className="text-2xl md:text-3xl font-serif font-bold text-primary mb-4">
@@ -754,7 +754,7 @@ export default function LandingPage() {
               {/* ── Right: How It Works ── */}
               <div id="how-it-works">
                 <div className="mb-8">
-                  <h2 className="text-sm font-bold text-secondary uppercase tracking-wider mb-2">
+                  <h2 className="text-sm font-bold text-[#7a5f16] uppercase tracking-wider mb-2">
                     HOW IT WORKS
                   </h2>
                   <h3 className="text-2xl md:text-3xl font-serif font-bold text-primary mb-4">
@@ -773,7 +773,7 @@ export default function LandingPage() {
                       className="flex gap-4 p-6 rounded-xl bg-muted/30 border border-border shadow-sm"
                     >
                       <div className="w-11 h-11 rounded-full bg-secondary/15 flex items-center justify-center flex-shrink-0">
-                        <span className="text-lg font-bold text-secondary font-serif">{num}</span>
+                        <span className="text-lg font-bold text-[#7a5f16] font-serif">{num}</span>
                       </div>
                       <div>
                         <h4 className="text-lg font-bold text-primary mb-1 font-serif">{title}</h4>
@@ -815,7 +815,7 @@ export default function LandingPage() {
           <div className="container mx-auto px-4">
             <div className="max-w-4xl mx-auto">
               <div className="text-center mb-10">
-                <h2 className="text-sm font-bold text-secondary uppercase tracking-wider mb-2">
+                <h2 className="text-sm font-bold text-[#7a5f16] uppercase tracking-wider mb-2">
                   WALKTHROUGH
                 </h2>
                 <h3 className="text-3xl md:text-4xl font-serif font-bold text-primary mb-5">
@@ -876,7 +876,7 @@ export default function LandingPage() {
         <section id="pricing" className="py-10 bg-white">
           <div className="container mx-auto px-4">
             <div className="text-center max-w-3xl mx-auto mb-14">
-              <h2 className="text-sm font-bold text-secondary uppercase tracking-wider mb-2">
+              <h2 className="text-sm font-bold text-[#7a5f16] uppercase tracking-wider mb-2">
                 PRICING
               </h2>
               <h3 className="text-3xl md:text-4xl font-serif font-bold text-primary mb-5">
@@ -946,7 +946,7 @@ export default function LandingPage() {
                 </CardHeader>
                 <CardContent className="pt-4">
                   <div className="text-center mb-6">
-                    <p className="text-xs font-semibold text-secondary uppercase tracking-wider mb-1">
+                    <p className="text-xs font-semibold text-[#7a5f16] uppercase tracking-wider mb-1">
                       Founding Veteran Pricing
                     </p>
                     <span className="text-2xl font-bold text-muted-foreground line-through">
@@ -999,7 +999,7 @@ export default function LandingPage() {
                       <span className="text-muted-foreground text-sm">/One Time Rate</span>
                     </div>
                     <p className="text-sm text-muted-foreground mt-1">or two payments of $500</p>
-                    <span className="text-sm font-semibold text-green-600 bg-green-100 px-2 py-1 rounded mt-2 inline-block">
+                    <span className="text-sm font-semibold text-green-800 bg-green-100 px-2 py-1 rounded mt-2 inline-block">
                       New Ambassador Promotion
                     </span>
                   </div>
@@ -1122,7 +1122,7 @@ export default function LandingPage() {
         ════════════════════════════════════════════════════════════════ */}
         <section className="py-10 bg-primary">
           <div className="container mx-auto px-4 text-center max-w-4xl">
-            <p className="text-secondary font-semibold tracking-widest uppercase text-sm mb-3">
+            <p className="text-[#e4ca79] font-semibold tracking-widest uppercase text-sm mb-3">
               Earn While You Help Veterans
             </p>
             <h2 className="text-3xl md:text-5xl font-serif font-bold text-white mb-5">
@@ -1141,7 +1141,7 @@ export default function LandingPage() {
               ].map((item) => (
                 <div key={item.label} className="rounded-xl bg-white/10 border border-white/20 p-6 text-center">
                   <div className="text-3xl mb-2">{item.icon}</div>
-                  <div className="text-2xl font-bold text-secondary">{item.stat}</div>
+                  <div className="text-2xl font-bold text-[#e4ca79]">{item.stat}</div>
                   <div className="text-white/80 text-sm mt-1">{item.label}</div>
                 </div>
               ))}
