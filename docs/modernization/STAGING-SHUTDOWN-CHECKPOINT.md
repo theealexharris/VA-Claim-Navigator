@@ -53,9 +53,20 @@
   camelCase keys to snake_case columns (writes would fail), and list/create/update returned raw
   snake_case (client saw undefined fields). Added bidirectional mapping (`keysToSnake` +
   `rowToCamel`/`rowsToCamel`) across those tables; users/referrals/Stripe/supplemental/site_stats keep
-  their bespoke mappers. New offline regression: `test:mapping` (8) and `test:adapter` (4, end-to-end).
+  their bespoke mappers. New offline regression: `test:mapping` (8) and `test:adapter` (25, end-to-end).
   Full offline gate + client build green. No DB/deploy/AI/Stripe/GHL/email/analytics change.
-- **Next:** Milestone 3 (independent AI architecture) — **held for owner authorization.**
+- **Milestone 2 finalize** — complete. Corrected review-identified fixtures (service_history,
+  consultations); expanded `test:adapter` to all 8 tables (25 checks); added guarded live CRUD suite
+  `test:crud` (PENDING-by-default, synthetic only, scoped cleanup, no auto perm-repair).
+- **Milestone 3 (independent AI architecture)** — complete. See `PHASE-II-MILESTONE-3-REPORT.md`. New
+  `server/ai/` provider abstraction: Anthropic (primary) / OpenAI (secondary) / mock / disabled;
+  InsForge AI no longer mandatory in Supabase mode (fails closed when unset). `ai-service.ts` routes
+  its single low-level call through `aiComplete()` — all six `/api/ai/*` features preserved; prompts/
+  regulatory data/templates untouched. Controls: timeout, bounded same-provider retry, rate limit,
+  token budget, maxTokens cap, output validation, redacted logging. Cross-provider failover OFF.
+  Medical-record analysis now requires auth. `test:ai` (17) all pass; full offline gate + build green.
+  No real AI key, no external AI call, no DB/deploy/Stripe/GHL/email/analytics change.
+- **Next:** Milestone 4 (document-engine validation) — **held for owner authorization.**
 
 ## External integrations — INACTIVE in staging (verified)
 All gated off; staging sets none of the activating credentials:

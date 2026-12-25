@@ -1591,11 +1591,13 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/ai/analyze-medical-records", optionalAuth(), aiLimiter, async (req, res) => {
+  // Milestone 3 (req. 9/10): submitting medical-record content to an AI provider REQUIRES
+  // authentication; availability is provider-aware (fails closed when AI is disabled/unconfigured).
+  app.post("/api/ai/analyze-medical-records", requireAuth(), aiLimiter, async (req, res) => {
     try {
-      const { isInsforgeAnonKeyConfigured } = await import("./insforge");
-      if (!isInsforgeAnonKeyConfigured()) {
-        console.warn("[ANALYZE] INSFORGE_ANON_KEY missing or placeholder — analysis unavailable");
+      const { isAIAvailable } = await import("./ai");
+      if (!isAIAvailable()) {
+        console.warn("[ANALYZE] AI provider not configured — analysis unavailable");
         return res.status(503).json({
           message: "Analysis service is not configured. Please add conditions manually in the Conditions step.",
         });

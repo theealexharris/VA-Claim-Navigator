@@ -1,8 +1,9 @@
-import { insforge } from './insforge';
+import { aiComplete, AIConfigError, AIDisabledError, type AIMessage } from './ai';
 
-// Use Insforge's built-in AI integration -- no separate API key needed
-// Available models — ordered so the working / cheapest models come first in fallback.
-// When a model hits its credit limit the retry loop skips to the next one.
+// Milestone 3: AI now flows through the provider-neutral abstraction (server/ai). These model lists
+// are retained ONLY to classify a requested model as "smart" vs "fast"; the active provider supplies
+// its own concrete models. Production (InsForge) behaviour is preserved; Supabase can use
+// mock/Anthropic/OpenAI/disabled without any InsForge dependency.
 const AI_MODELS = {
   fast: [
     "openai/gpt-4o-mini",
@@ -19,7 +20,7 @@ const AI_MODELS = {
 const FAST_MODEL = AI_MODELS.fast[0];
 const SMART_MODEL = AI_MODELS.smart[0];
 
-console.log('[AI SERVICE] Using Insforge AI integration (no separate API key needed)');
+console.log('[AI SERVICE] Routing AI through the provider-neutral abstraction (server/ai)');
 
 /** Returns true when the error looks like a transient credits / API-key issue. */
 function isRetryableAiError(err: any): boolean {
@@ -64,62 +65,27 @@ async function aiChat(
   temperature: number = 0.7,
   extraOptions?: Record<string, any>
 ): Promise<string> {
-  // Build ordered list of models to try: requested model first, then fallbacks
-  const isSmart = AI_MODELS.smart.includes(model);
-  const fallbacks = (isSmart ? AI_MODELS.smart : AI_MODELS.fast).filter(m => m !== model);
-  const modelsToTry = [model, ...fallbacks];
-
-  let lastError: any;
-
-  for (const currentModel of modelsToTry) {
-    // Each model gets up to 2 attempts (initial + 1 retry)
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        console.log(`[AI] Calling ${currentModel} (attempt ${attempt + 1})...`);
-        const response = await insforge.ai.chat.completions.create({
-          model: currentModel,
-          messages: messages as any,
-          maxTokens,
-          temperature,
-          ...extraOptions,
-        });
-        const content = (response as any).choices?.[0]?.message?.content || "";
-        if (content) {
-          if (currentModel !== model) {
-            console.log(`[AI] Succeeded with fallback model ${currentModel} (original: ${model})`);
-          }
-          return content;
-        }
-      } catch (err: any) {
-        lastError = err;
-        const msg = err?.message || String(err);
-        console.warn(`[AI] ${currentModel} attempt ${attempt + 1} failed: ${msg}`);
-
-        if (isTokenOrAuthError(err)) {
-          console.error("[AI] Token/auth error — check INSFORGE_ANON_KEY in .env");
-          throw new Error(
-            "Analysis service is not configured or the service key is invalid. Please add conditions manually in the Conditions step, or contact support."
-          );
-        }
-        if (!isRetryableAiError(err)) {
-          // Non-retryable error (bad request, etc.) — stop immediately
-          throw err;
-        }
-
-        // Brief pause before retry/next model
-        await new Promise(r => setTimeout(r, 1000 * (attempt + 1)));
-      }
+  // Milestone 3: route through the provider-neutral AI abstraction instead of calling InsForge
+  // directly. The proprietary prompts/logic above are unchanged; only the backend selection and the
+  // retry/timeout/usage controls move into server/ai. We keep the historical `model` arg solely to
+  // decide the model KIND (smart vs fast); the active provider chooses its own concrete models, so
+  // this works unchanged on InsForge (production) and on Supabase (mock/Anthropic/OpenAI/disabled).
+  const kind: "fast" | "smart" = AI_MODELS.smart.includes(model) ? "smart" : "fast";
+  try {
+    return await aiComplete(messages as AIMessage[], { kind, maxTokens, temperature, extra: extraOptions });
+  } catch (err: any) {
+    // Preserve the exact user-facing semantics the routes/UX expect.
+    if (err instanceof AIConfigError || err instanceof AIDisabledError) {
+      throw new Error(
+        "Analysis service is not configured or the service key is invalid. Please add conditions manually in the Conditions step, or contact support."
+      );
     }
+    const errMsg = err?.message || "AI service unavailable";
+    throw new Error(
+      `AI service temporarily unavailable (${errMsg}). ` +
+      "Please try again in a few minutes, or contact support if the issue persists."
+    );
   }
-
-  // All models exhausted
-  const errMsg = lastError?.message || "AI service unavailable";
-  console.error(`[AI] All models exhausted. Last error: ${errMsg}`);
-  throw new Error(
-    `AI service temporarily unavailable (${errMsg}). ` +
-    "This is usually caused by exhausted cloud AI credits on the Insforge backend. " +
-    "Please try again in a few minutes, or contact support if the issue persists."
-  );
 }
 
 export type FeatureType = 
@@ -238,6 +204,14 @@ export async function streamFeatureResearch(
   }
   messages.push({ role: "user", content: userQuery });
 
+  // Streaming is not part of the provider-neutral interface yet. Preserve it on the InsForge
+  // production backend; on any other provider fail closed (callers can use getFeatureResearch, the
+  // non-streaming path, which goes through the abstraction).
+  const { getAIConfig } = await import('./ai');
+  if (getAIConfig().provider !== 'insforge') {
+    throw new Error("Streaming research is only available on the InsForge backend; use non-streaming research instead.");
+  }
+  const { insforge } = await import('./insforge');
   return insforge.ai.chat.completions.create({
     model: FAST_MODEL,
     messages: messages as any,
