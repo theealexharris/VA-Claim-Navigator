@@ -23,8 +23,15 @@ const _assertSupabase: IStorage = undefined as unknown as SupabaseStorageService
 
 let _insforge: InsforgeStorageService | null = null;
 let _supabase: SupabaseStorageService | null = null;
+let _override: IStorage | null = null;
+
+/** Test-only: inject a fake storage (offline integration tests). Pass null to clear. */
+export function __setStorageForTests(s: IStorage | null): void {
+  _override = s;
+}
 
 export function getStorage(): InsforgeStorageService {
+  if (_override) return _override as unknown as InsforgeStorageService;
   if (isSupabaseBackend()) {
     return (_supabase ??= new SupabaseStorageService()) as unknown as InsforgeStorageService;
   }

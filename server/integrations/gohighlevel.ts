@@ -30,24 +30,61 @@ export const GHL_ALLOWED_SOURCES = [
   "purchase_confirmation", "followup_communication",
 ] as const;
 
-// Fields that must NEVER be forwarded to the marketing CRM.
-const FORBIDDEN_KEYS = ["ssn", "narrative", "medical", "diagnosis", "decisionLetter", "records", "document", "exhibit"];
+// Terms that must NEVER be forwarded to the marketing CRM — matched against field NAMES (nested
+// included) and against free-form tag/field VALUES. Covers medical records, SSNs, VA claim evidence,
+// diagnoses, disability details, and other sensitive medical information (M5 Part 3).
+const FORBIDDEN_TERMS = [
+  "ssn", "socialsecurity", "social_security", "dob", "dateofbirth", "birth",
+  "narrative", "medical", "health", "diagnos", "condition", "symptom", "disorder", "injury",
+  "disability", "rating", "claim", "evidence", "decisionletter", "decision_letter",
+  "records", "record", "document", "exhibit", "cfr", "dbq", "va_file", "vafile", "servicehistory",
+];
+
+function matchesForbidden(s: string): string | null {
+  const low = (s || "").toLowerCase().replace(/[\s_-]/g, "");
+  const hit = FORBIDDEN_TERMS.find((t) => low.includes(t.replace(/[\s_-]/g, "")));
+  return hit ?? null;
+}
+
+/** Recursively scan an object's KEYS for forbidden terms (defense in depth). Throws on any match. */
+function assertNoForbiddenKeys(obj: any, path = ""): void {
+  if (!obj || typeof obj !== "object") return;
+  for (const [k, v] of Object.entries(obj)) {
+    const hit = matchesForbidden(k);
+    if (hit) throw new Error(`[GHL] Refusing to send sensitive field "${path}${k}" (matched "${hit}") to the marketing CRM.`);
+    if (v && typeof v === "object") assertNoForbiddenKeys(v, `${path}${k}.`);
+  }
+}
 
 export function isGhlEnabled(): boolean {
   return process.env.GHL_ENABLED === "true" && !!process.env.GHL_API_KEY && !!process.env.GHL_LOCATION_ID;
 }
 
-/** Strip anything beyond minimal contact fields; throw if sensitive keys are present. */
+/**
+ * Whitelist-only projection: return ONLY the minimal approved contact fields. Any sensitive key
+ * anywhere in the input throws; tag values carrying sensitive terms are dropped; phone is reduced to
+ * digits/+. Even if the caller passes extra data, nothing beyond the whitelist can be forwarded.
+ */
 export function sanitizeForGhl(input: Record<string, any>): GhlContactPayload {
-  for (const k of Object.keys(input)) {
-    if (FORBIDDEN_KEYS.some((f) => k.toLowerCase().includes(f))) {
-      throw new Error(`[GHL] Refusing to send sensitive field "${k}" to the marketing CRM.`);
-    }
-  }
+  assertNoForbiddenKeys(input);
+
+  // Tags: keep only short, non-sensitive tokens.
+  const rawTags = Array.isArray(input.tags) ? input.tags : [];
+  const tags = rawTags
+    .filter((t: any) => typeof t === "string" && t.length <= 40 && !matchesForbidden(t))
+    .slice(0, 10);
+
+  const email = typeof input.email === "string" ? input.email.trim() : undefined;
+  const phone = typeof input.phone === "string" ? input.phone.replace(/[^\d+]/g, "") : undefined;
+
   return {
-    firstName: input.firstName, lastName: input.lastName, email: input.email, phone: input.phone,
-    marketingConsent: !!input.marketingConsent, source: input.source,
-    tags: Array.isArray(input.tags) ? input.tags.slice(0, 10) : undefined,
+    firstName: typeof input.firstName === "string" ? input.firstName : undefined,
+    lastName: typeof input.lastName === "string" ? input.lastName : undefined,
+    email,
+    phone,
+    marketingConsent: !!input.marketingConsent,
+    source: input.source,
+    tags: tags.length ? tags : undefined,
   };
 }
 

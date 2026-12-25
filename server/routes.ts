@@ -1882,6 +1882,16 @@ export async function registerRoutes(
         });
       }
 
+      // Protection against unauthorized subscription upgrades (M5 Part 2): the entitlement tier is
+      // derived SERVER-SIDE from the actually-purchased priceId, never from the client-supplied `tier`.
+      // (The client `tier` is used only for cosmetic success-URL text.) This prevents paying for a
+      // lower tier while requesting a higher one via the metadata.
+      const priceTierMap: Record<string, string> = {};
+      if (allowedPro) priceTierMap[allowedPro] = "pro";
+      if (allowedDeluxe) priceTierMap[allowedDeluxe] = "deluxe";
+      if (allowedBusiness) priceTierMap[allowedBusiness] = "business";
+      const entitledTier = priceTierMap[priceId] || "pro";
+
       const { stripeService } = await import("./stripeService");
 
       // Ensure users row exists. Use the RETURNED row's id — it may differ from
@@ -1931,7 +1941,7 @@ export async function registerRoutes(
         undefined,
         {
           userId: user.id,
-          tier,
+          tier: entitledTier, // server-derived from priceId, not client-supplied
           ...(addonType ? { addon_type: addonType } : {}),
           ...(affiliateRef ? { affiliate_ref: affiliateRef } : {}),
         }

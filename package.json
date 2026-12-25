@@ -32,7 +32,10 @@
     "test:ai": "tsx server/ai/testAIProvider.ts",
     "test:ai-content": "tsx server/ai/testAIContent.ts",
     "test:docengine": "tsx server/documents/testDocEngine.ts",
-    "test:phase2": "tsx server/documents/testPhase2.ts"
+    "test:phase2": "tsx server/documents/testPhase2.ts",
+    "test:stripe": "tsx server/testStripeWebhook.ts",
+    "test:ghl": "tsx server/integrations/testGoHighLevel.ts",
+    "test:email": "tsx server/email/testEmailTemplates.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",

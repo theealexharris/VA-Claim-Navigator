@@ -133,6 +133,7 @@ async function main() {
     // Empty-name and unsupported-connectionType items are rejected (req. 5); 2 valid remain.
     assert.deepStrictEqual(names, ["PTSD", "Tinnitus"]);
     const tin = r.diagnoses.find((d: any) => d.conditionName === "Tinnitus");
+    assert.ok(tin, "Tinnitus must be present");
     assert.strictEqual(tin.diagnosticCode, "6260");
     assert.strictEqual(tin.connectionType, "direct");
   });
@@ -142,6 +143,7 @@ async function main() {
     const r = await analyzeMedicalRecords("", "text/plain", "rec.txt", SOURCE, undefined);
     const tin = r.diagnoses.find((d: any) => d.conditionName === "Tinnitus");
     const ptsd = r.diagnoses.find((d: any) => d.conditionName === "PTSD");
+    assert.ok(tin && ptsd, "both diagnoses must be present");
     assert.strictEqual(tin.citationVerified, true, "quote present in source → verified");
     assert.deepStrictEqual(tin.supportingQuotes, ["diagnosed with tinnitus"]);
     assert.strictEqual(ptsd.citationVerified, false, "fabricated quote → unverified");
