@@ -162,6 +162,21 @@ and pre-extracted text work provider-neutrally.
 When resuming live verification, also run `npm run test:crud` (synthetic accounts only) with staging
 credentials; it is guarded and refuses non-staging targets.
 
+## Milestone 5 (2026-12-25) — Business integrations + document-engine gaps
+Document engine finished: independent provider-native scanned-PDF OCR (no mandatory InsForge),
+objectPath precedence in ClaimBuilder, strict diagnosis rejection, analysis status
+(complete/partial/unsuccessful/unsupported), citation verification against source text, final logging
+audit. Stripe webhook made provider-neutral + idempotent (duplicate-safe) with failed-payment
+handling; checkout derives tier from priceId (blocks unauthorized upgrades). GoHighLevel data
+minimization hardened (nested keys + tag values; whitelist-only). Independent transactional email
+template module added (inert until SMTP configured; Supabase auth stays primary). New offline suites:
+test:docengine (11), test:stripe (8), test:ghl (14), test:email (15), test:ai-content (4). Full gate
+all PASS (tsc 0; build OK); live suites PENDING. See `PHASE-II-MILESTONE-5-REPORT.md`.
+
+**Integration activation (future, owner-authorized):** Stripe `STRIPE_WEBHOOK_SECRET` + price IDs;
+GoHighLevel `GHL_ENABLED/GHL_API_KEY/GHL_LOCATION_ID`; email `SMTP_HOST/PORT/SECURE/USER/PASS/FROM` —
+all documented in `.env.staging.example`. None activated.
+
 ## Safety invariants (unchanged)
 Pricing/Stripe/billing/checkout/GoHighLevel untouched and inactive; all IP preserved; no customer
 or production data imported; no additional paid resources.
