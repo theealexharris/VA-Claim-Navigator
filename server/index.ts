@@ -361,8 +361,11 @@ app.post(
 
       res.status(200).json({ received: true });
     } catch (error: any) {
-      console.error('Webhook error:', error.message);
-      res.status(400).json({ error: 'Webhook processing error' });
+      // Retryable processing failures → 5xx so Stripe redelivers (entitlement not yet committed).
+      // Signature/validation failures → 400 (Stripe should NOT retry an invalid signature).
+      const retryable = error?.name === 'RetryableWebhookError';
+      console.error('Webhook error:', retryable ? '(processing — will retry)' : '(non-retryable)', error?.name || 'Error');
+      res.status(retryable ? 503 : 400).json({ error: 'Webhook processing error' });
     }
   }
 );

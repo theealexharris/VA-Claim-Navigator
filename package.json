@@ -35,7 +35,8 @@
     "test:phase2": "tsx server/documents/testPhase2.ts",
     "test:stripe": "tsx server/testStripeWebhook.ts",
     "test:ghl": "tsx server/integrations/testGoHighLevel.ts",
-    "test:email": "tsx server/email/testEmailTemplates.ts"
+    "test:email": "tsx server/email/testEmailTemplates.ts",
+    "test:affiliate-repo": "tsx server/affiliate/testAffiliateRepo.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",

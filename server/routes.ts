@@ -1870,7 +1870,8 @@ export async function registerRoutes(
       const allowedPro = (process.env.STRIPE_PRICE_ID_PRO || "").trim();
       const allowedDeluxe = (process.env.STRIPE_PRICE_ID_DELUXE || "").trim();
       const allowedBusiness = (process.env.STRIPE_PRICE_ID_BUSINESS || "").trim();
-      const allowedIds = [allowedPro, allowedDeluxe, allowedBusiness].filter(Boolean);
+      const allowedSupplemental = (process.env.STRIPE_PRICE_ID_SUPPLEMENTAL || "").trim();
+      const allowedIds = [allowedPro, allowedDeluxe, allowedBusiness, allowedSupplemental].filter(Boolean);
       if (!allowedIds.length) {
         return res.status(503).json({
           message: "Payment is not configured. Admin: set STRIPE_PRICE_ID_PRO and STRIPE_PRICE_ID_DELUXE in .env from your Stripe Dashboard.",
@@ -1886,10 +1887,15 @@ export async function registerRoutes(
       // derived SERVER-SIDE from the actually-purchased priceId, never from the client-supplied `tier`.
       // (The client `tier` is used only for cosmetic success-URL text.) This prevents paying for a
       // lower tier while requesting a higher one via the metadata.
+      // Add-on eligibility and tier are BOTH derived from the server-configured priceId (M6 #6),
+      // never from client-supplied `tier`/`addonType`. A supplemental-statement price is an add-on
+      // (no tier change); any plan price maps to its tier.
       const priceTierMap: Record<string, string> = {};
       if (allowedPro) priceTierMap[allowedPro] = "pro";
       if (allowedDeluxe) priceTierMap[allowedDeluxe] = "deluxe";
       if (allowedBusiness) priceTierMap[allowedBusiness] = "business";
+      const isSupplementalPrice = !!allowedSupplemental && priceId === allowedSupplemental;
+      const serverAddonType = isSupplementalPrice ? "supplemental_statement" : undefined;
       const entitledTier = priceTierMap[priceId] || "pro";
 
       const { stripeService } = await import("./stripeService");
@@ -1942,7 +1948,7 @@ export async function registerRoutes(
         {
           userId: user.id,
           tier: entitledTier, // server-derived from priceId, not client-supplied
-          ...(addonType ? { addon_type: addonType } : {}),
+          ...(serverAddonType ? { addon_type: serverAddonType } : {}), // server-derived, not client
           ...(affiliateRef ? { affiliate_ref: affiliateRef } : {}),
         }
       );

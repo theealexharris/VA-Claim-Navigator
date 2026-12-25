@@ -16,3 +16,6 @@ docs/modernization/design/screens/
 
 # Allow the secrets-free staging template (contains no secrets)
 !.env.staging.example
+
+# Runtime operational data (ephemeral local store; never commit — see M6 report)
+.vcn-data/
