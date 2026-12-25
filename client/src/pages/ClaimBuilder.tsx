@@ -845,7 +845,7 @@ export default function ClaimBuilder() {
         handleFileUpload(evidenceId, file.name, undefined, file.type, resolvedObjectPath, fileRef);
 
         const evidenceItem = allEvidence.find((e) => e.id === evidenceId);
-        runMedicalRecordsAnalysis(evidenceId, file, evidenceItem?.type || "Medical Records", fileRef)
+        runMedicalRecordsAnalysis(evidenceId, file, evidenceItem?.type || "Medical Records", fileRef, undefined, undefined, resolvedObjectPath)
           .catch((err) => console.error("[Analysis] Background analysis failed:", err));
       } catch (error: any) {
         console.error("Upload error:", error);
@@ -878,7 +878,8 @@ export default function ClaimBuilder() {
       evidence.type || "Medical Records",
       evidence.serverFilePath,
       evidence.fileName,
-      evidence.fileType
+      evidence.fileType,
+      evidence.objectPath
     );
   };
 
@@ -1029,7 +1030,8 @@ export default function ClaimBuilder() {
     evidenceType: string,
     serverFilePath?: string,
     fallbackFileName?: string,
-    fallbackFileType?: string
+    fallbackFileType?: string,
+    objectPath?: string
   ) => {
     const { authFetch } = await import("../lib/api-helpers");
     setEvidenceAnalysisState(evidenceId, "processing");
@@ -1042,14 +1044,19 @@ export default function ClaimBuilder() {
         : `Analyzing ${evidenceType || "medical records"} for diagnoses...`
     );
     try {
-      // Send fileId so the server reads the file from disk (no base64 needed)
+      // Reference precedence (M5 req. 2): the PERMANENT, owner-namespaced Supabase objectPath
+      // (e.g. /objects/u/<uid>/...) takes precedence over the preliminary temp fileId/serverFilePath.
+      // We send both when available so each backend uses its correct, ownership-validated reference
+      // (Supabase: objectPath under the caller's prefix; InsForge: temp-dir fileId). Base64 is used
+      // only when no stored reference exists.
+      const normalizedObjectPath = objectPath && !/^\/objects\/uploads\//.test(objectPath) ? objectPath : undefined;
       const requestBody: Record<string, string> = {
         fileType: file?.type || fallbackFileType || "application/octet-stream",
         fileName: file?.name || fallbackFileName || "document",
       };
-      if (serverFilePath) {
-        requestBody.fileId = serverFilePath;
-      } else {
+      if (normalizedObjectPath) requestBody.objectPath = normalizedObjectPath;
+      if (serverFilePath) requestBody.fileId = serverFilePath;
+      if (!normalizedObjectPath && !serverFilePath) {
         if (!file) {
           throw new Error("Please re-upload the file so it can be analyzed.");
         }
@@ -1114,7 +1121,7 @@ export default function ClaimBuilder() {
       if (!responseText.trim()) {
         throw new Error("The server returned an empty response. Please try again.");
       }
-      let data: { diagnoses?: unknown[]; rawAnalysis?: string };
+      let data: { diagnoses?: unknown[]; rawAnalysis?: string; status?: string; message?: string; pages?: { total: number; processed: number; failed: number } };
       try {
         data = JSON.parse(responseText);
       } catch {
@@ -1128,6 +1135,19 @@ export default function ClaimBuilder() {
         throw new Error(isServiceUnavailable ? "Analysis service is temporarily unavailable. Add conditions manually in the Conditions step." : message);
       }
       const { diagnoses } = data;
+      // M5 req. 6: never present a failed/partial analysis as a complete medical-record review.
+      if (data.status === "unsuccessful") {
+        setEvidenceAnalysisState(evidenceId, "failed");
+        toast({
+          title: "Analysis Could Not Complete",
+          description: data.message || "The document could not be processed. Please try a different file or add conditions manually.",
+          variant: "destructive",
+        });
+        return;
+      }
+      const partialNote = data.status === "partial"
+        ? ` ${data.message || "Some pages could not be processed; results are partial."}`
+        : "";
       if (diagnoses && diagnoses.length > 0) {
         setEvidenceAnalysisState(evidenceId, "complete");
         ensureClaimStarted();
@@ -1169,8 +1189,9 @@ export default function ClaimBuilder() {
           return next;
         });
         toast({
-          title: "Conditions Extracted",
-          description: `Found ${newConditions.length} condition(s) from your medical records. Review and edit them in the Conditions step.`,
+          title: partialNote ? "Conditions Extracted (Partial Review)" : "Conditions Extracted",
+          description: `Found ${newConditions.length} condition(s) from your medical records. Review and edit them in the Conditions step.${partialNote}`,
+          variant: partialNote ? "destructive" : undefined,
         });
         setNewConditionsCount(newConditions.length);
         setShowConditionsFoundPopup(true);

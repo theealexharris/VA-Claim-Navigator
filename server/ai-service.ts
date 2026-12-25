@@ -744,6 +744,67 @@ export interface ExtractedDiagnosis {
   category: string;
   /** Page number in the document where this diagnosis was found (e.g. "24"). Empty if not known. */
   pageNumber?: string;
+  /**
+   * Whether this diagnosis's supporting quotes / page reference were verified against the actual
+   * source text (M5 req. 7). true = at least one quote matched the source and the page is in range;
+   * false = quotes could not be matched (e.g. OCR without reliable source text) — treat as
+   * veteran/AI-reported rather than documented evidence.
+   */
+  citationVerified?: boolean;
+}
+
+/**
+ * Outcome classification for a document analysis (M5 req. 6). A partial or unsuccessful analysis is
+ * NEVER presented as a complete medical-record review.
+ *   complete     — all content/pages processed successfully
+ *   partial      — some pages/chunks processed, some failed or were skipped/truncated
+ *   unsuccessful — content was present but nothing could be processed (e.g. every OCR chunk failed)
+ *   unsupported  — no usable content could be extracted (unknown/empty/corrupt input)
+ */
+export type AnalysisStatus = "complete" | "partial" | "unsuccessful" | "unsupported";
+
+export interface AnalysisResult {
+  diagnoses: ExtractedDiagnosis[];
+  rawAnalysis: string;
+  status: AnalysisStatus;
+  /** Page accounting when the source is paginated (PDF). Omitted for single-shot text/image. */
+  pages?: { total: number; processed: number; failed: number };
+  /** Human-readable note describing the outcome (shown to the user; contains no PHI). */
+  message?: string;
+}
+
+/** Normalize text for tolerant substring matching (collapse whitespace, lowercase). */
+function normalizeForMatch(s: string): string {
+  return (s || "").toLowerCase().replace(/\s+/g, " ").replace(/[^\w\s]/g, "").trim();
+}
+
+/**
+ * Verify each diagnosis's supporting quotes and page reference against the actual source text
+ * (M5 req. 7). Quotes that do not appear in the source are DROPPED (no fabricated citations); a page
+ * number outside the document's page range is cleared. A diagnosis is citationVerified only when at
+ * least one quote matched and any page reference is in range. When no source text is available
+ * (image/OCR), citations cannot be verified and are marked unverified rather than asserted.
+ */
+function verifyCitations(
+  diagnoses: ExtractedDiagnosis[],
+  sourceText: string | null,
+  totalPages?: number,
+): ExtractedDiagnosis[] {
+  const haystack = sourceText ? normalizeForMatch(sourceText) : null;
+  return diagnoses.map((d) => {
+    // Page-range check: a citation must not reference a page the document does not have.
+    let pageOk = true;
+    if (d.pageNumber && totalPages && totalPages > 0) {
+      const n = parseInt(String(d.pageNumber), 10);
+      if (Number.isFinite(n) && (n < 1 || n > totalPages)) { d.pageNumber = undefined; pageOk = false; }
+    }
+    if (!haystack) return { ...d, citationVerified: false };
+    const verifiedQuotes = (d.supportingQuotes || []).filter((q) => {
+      const nq = normalizeForMatch(q);
+      return nq.length >= 8 && haystack.includes(nq); // require a substantive, matched quote
+    });
+    return { ...d, supportingQuotes: verifiedQuotes, citationVerified: pageOk && verifiedQuotes.length > 0 };
+  });
 }
 
 const MEDICAL_RECORD_EXTRACTION_PROMPT = `You are a VA claims expert. Scan, review, and analyze the provided military or VA medical record and extract ALL medical conditions, injuries, diagnoses, and diseases that can be documented for a VA disability claim.
@@ -801,7 +862,7 @@ export async function analyzeMedicalRecords(
   fileName: string,
   extractedText?: string,
   fileBuffer?: Buffer
-): Promise<{ diagnoses: ExtractedDiagnosis[]; rawAnalysis: string }> {
+): Promise<AnalysisResult> {
 
   const isImage = /^image\/(png|jpeg|jpg|gif|webp|tiff|bmp)$/i.test(fileType);
   const isPdf = fileType === "application/pdf" || fileName.toLowerCase().endsWith(".pdf");
@@ -848,9 +909,11 @@ export async function analyzeMedicalRecords(
         },
       ], 4096, 0.3);
       console.log(`[ANALYZE] AI vision response: ${raw.length} chars`);
-      return { diagnoses: parseDiagnosesFromResponse(raw), rawAnalysis: raw };
+      // Image OCR has no machine-readable source text, so citations are marked unverified.
+      const diagnoses = verifyCitations(parseDiagnosesFromResponse(raw), null);
+      return { diagnoses, rawAnalysis: raw, status: diagnoses.length > 0 || raw.trim() ? "complete" : "unsuccessful" };
     }
-    return { diagnoses: [], rawAnalysis: "No image data available for analysis." };
+    return { diagnoses: [], rawAnalysis: "No image data available for analysis.", status: "unsupported", message: "No image data was available to analyze." };
   }
 
   // ─────────────────────────────────────────────────────
@@ -862,7 +925,7 @@ export async function analyzeMedicalRecords(
   if (isPdf) {
     const bufferToUse = fileBuffer || (fileData ? Buffer.from(fileData.replace(/^data:[^;]+;base64,/, ""), "base64") : null);
     if (!bufferToUse) {
-      return { diagnoses: [], rawAnalysis: "No PDF data available for analysis." };
+      return { diagnoses: [], rawAnalysis: "No PDF data available for analysis.", status: "unsupported", message: "No PDF data was available to analyze." };
     }
 
     // 2a. First try local text extraction (fast, works for text-layer PDFs)
@@ -890,8 +953,10 @@ export async function analyzeMedicalRecords(
     const sizeMB = bufferToUse.length / (1024 * 1024);
     if (sizeMB < 25) {
       try {
+        const { getAIConfig } = await import("./ai");
+        const useInsforgeFileParser = getAIConfig().provider === "insforge";
         const oneShotBase64 = `data:application/pdf;base64,${bufferToUse.toString("base64")}`;
-        console.log(`[ANALYZE] Trying one-shot fileParser (${sizeMB.toFixed(1)}MB)`);
+        console.log(`[ANALYZE] Trying one-shot OCR (${sizeMB.toFixed(1)}MB, ${useInsforgeFileParser ? "InsForge fileParser" : "provider-native"})`);
         const raw = await aiChat(
           SMART_MODEL,
           [
@@ -906,15 +971,15 @@ export async function analyzeMedicalRecords(
           ],
           4096,
           0.3,
-          { fileParser: { enabled: true, pdf: { engine: "mistral-ocr" } } }
+          useInsforgeFileParser ? { fileParser: { enabled: true, pdf: { engine: "mistral-ocr" } } } : undefined
         );
-        const oneShotDiagnoses = parseDiagnosesFromResponse(raw);
+        const oneShotDiagnoses = verifyCitations(parseDiagnosesFromResponse(raw), null);
         if (oneShotDiagnoses.length > 0) {
-          console.log(`[ANALYZE] One-shot fileParser found ${oneShotDiagnoses.length} diagnoses`);
-          return { diagnoses: oneShotDiagnoses, rawAnalysis: raw };
+          console.log(`[ANALYZE] One-shot OCR found ${oneShotDiagnoses.length} diagnoses`);
+          return { diagnoses: oneShotDiagnoses, rawAnalysis: raw, status: "complete" };
         }
       } catch (oneShotErr: any) {
-        console.warn(`[ANALYZE] One-shot fileParser failed (${oneShotErr.message}), falling back to chunked OCR`);
+        console.warn(`[ANALYZE] One-shot OCR failed (${oneShotErr?.name || "Error"}), falling back to chunked OCR`);
       }
     }
 
@@ -962,7 +1027,12 @@ export async function analyzeMedicalRecords(
   }
 
   console.log(`[ANALYZE] No usable content could be extracted from the uploaded file`);
-  return { diagnoses: [], rawAnalysis: "No text could be extracted from the document. Please try a different file format (PDF, DOCX, or image)." };
+  return {
+    diagnoses: [],
+    rawAnalysis: "No text could be extracted from the document. Please try a different file format (PDF, DOCX, or image).",
+    status: "unsupported",
+    message: "No usable content could be extracted. Please try a different file format (PDF, DOCX, or image).",
+  };
 }
 
 /**
@@ -975,21 +1045,30 @@ export async function analyzeMedicalRecords(
 async function analyzeScannedPdfInChunks(
   pdfBuffer: Buffer,
   fileName: string,
-): Promise<{ diagnoses: ExtractedDiagnosis[]; rawAnalysis: string }> {
+): Promise<AnalysisResult> {
   const { PDFDocument } = await import("pdf-lib");
   const srcDoc = await PDFDocument.load(pdfBuffer, { ignoreEncryption: true });
   const totalPages = srcDoc.getPageCount();
   const PAGES_PER_CHUNK = 10; // small enough to avoid gateway timeout
   const chunks = Math.ceil(totalPages / PAGES_PER_CHUNK);
 
-  console.log(`[ANALYZE] Splitting ${totalPages}-page scanned PDF into ${chunks} chunk(s) of ~${PAGES_PER_CHUNK} pages`);
+  // Provider-aware OCR strategy (M5 req. 1): the InsForge path uses the fileParser (mistral-ocr)
+  // gateway option; every other provider uses the INDEPENDENT pathway — the PDF is sent as a native
+  // document/vision part (translated per-provider in server/ai/content.ts) and OCR'd by the model
+  // itself, with NO InsForge dependency. The legacy InsForge production path is preserved unchanged.
+  const { getAIConfig } = await import("./ai");
+  const provider = getAIConfig().provider;
+  const useInsforgeFileParser = provider === "insforge";
+  console.log(`[ANALYZE] Scanned-PDF OCR via ${useInsforgeFileParser ? "InsForge fileParser" : `independent provider-native OCR (${provider})`}: ${totalPages} pages, ${chunks} chunk(s)`);
 
   const allDiagnoses: ExtractedDiagnosis[] = [];
   const rawParts: string[] = [];
+  let pagesProcessed = 0, pagesFailed = 0;
 
   for (let i = 0; i < chunks; i++) {
     const startPage = i * PAGES_PER_CHUNK;
     const endPage = Math.min(startPage + PAGES_PER_CHUNK, totalPages);
+    const pagesInChunk = endPage - startPage;
     const label = `pages ${startPage + 1}-${endPage} of ${totalPages}`;
 
     // Rate-limit guard: brief pause between chunks to avoid API throttling
@@ -1002,15 +1081,15 @@ async function analyzeScannedPdfInChunks(
       const chunkDoc = await PDFDocument.create();
       const copiedPages = await chunkDoc.copyPages(
         srcDoc,
-        Array.from({ length: endPage - startPage }, (_, j) => startPage + j),
+        Array.from({ length: pagesInChunk }, (_, j) => startPage + j),
       );
       copiedPages.forEach((p) => chunkDoc.addPage(p));
       const chunkBytes = await chunkDoc.save();
       const chunkBase64 = `data:application/pdf;base64,${Buffer.from(chunkBytes).toString("base64")}`;
-      const chunkSizeMB = (chunkBytes.length / (1024 * 1024)).toFixed(1);
 
-      console.log(`[ANALYZE]   chunk ${i + 1}: ${chunkSizeMB}MB, sending to fileParser…`);
-
+      // The InsForge-only fileParser extra is passed ONLY for the InsForge provider; other providers
+      // ignore it and OCR the document natively.
+      const extra = useInsforgeFileParser ? { fileParser: { enabled: true, pdf: { engine: "mistral-ocr" } } } : undefined;
       const raw = await aiChat(SMART_MODEL, [
         { role: "system", content: MEDICAL_RECORD_EXTRACTION_PROMPT },
         {
@@ -1026,23 +1105,25 @@ async function analyzeScannedPdfInChunks(
             } as any,
           ],
         },
-      ], 4096, 0.3, {
-        fileParser: { enabled: true, pdf: { engine: "mistral-ocr" } },
-      });
+      ], 4096, 0.3, extra);
 
       console.log(`[ANALYZE]   chunk ${i + 1} response: ${raw.length} chars`);
       rawParts.push(`--- ${label} ---\n${raw}`);
 
-      const chunkDiagnoses = parseDiagnosesFromResponse(raw);
+      // OCR output has no reliable machine-readable source text to match quotes against, so citations
+      // are marked unverified (page reference is still range-checked). Never asserted as documented.
+      const chunkDiagnoses = verifyCitations(parseDiagnosesFromResponse(raw), null, totalPages);
       const chunkFirstPage = String(startPage + 1);
       chunkDiagnoses.forEach((d) => {
         if (!d.pageNumber || !String(d.pageNumber).trim()) d.pageNumber = chunkFirstPage;
       });
       console.log(`[ANALYZE]   chunk ${i + 1} found ${chunkDiagnoses.length} diagnosis(es)`);
       allDiagnoses.push(...chunkDiagnoses);
+      pagesProcessed += pagesInChunk;
     } catch (chunkErr: any) {
-      console.warn(`[ANALYZE]   chunk ${i + 1} failed: ${chunkErr.message}`);
-      rawParts.push(`--- ${label} --- ERROR: ${chunkErr.message}`);
+      pagesFailed += pagesInChunk;
+      console.warn(`[ANALYZE]   chunk ${i + 1} failed (${chunkErr?.name || "Error"})`);
+      rawParts.push(`--- ${label} --- ERROR (pages ${startPage + 1}-${endPage} could not be processed)`);
       // Continue with remaining chunks — don't abort the whole analysis
     }
   }
@@ -1056,8 +1137,19 @@ async function analyzeScannedPdfInChunks(
     return true;
   });
 
-  console.log(`[ANALYZE] Chunked analysis complete: ${allDiagnoses.length} total → ${deduped.length} unique diagnoses`);
-  return { diagnoses: deduped, rawAnalysis: rawParts.join("\n\n") };
+  const status: AnalysisStatus = pagesFailed === 0 ? "complete" : (pagesProcessed === 0 ? "unsuccessful" : "partial");
+  console.log(`[ANALYZE] Scanned analysis: ${deduped.length} unique diagnoses; ${pagesProcessed}/${totalPages} pages processed (${status})`);
+  return {
+    diagnoses: deduped,
+    rawAnalysis: rawParts.join("\n\n"),
+    status,
+    pages: { total: totalPages, processed: pagesProcessed, failed: pagesFailed },
+    message: pagesFailed === 0
+      ? undefined
+      : (pagesProcessed === 0
+        ? "The document could not be processed; no pages were successfully analyzed."
+        : `${pagesFailed} of ${totalPages} pages could not be processed; results are partial.`),
+  };
 }
 
 /**
@@ -1073,7 +1165,7 @@ async function analyzeTextLayerPdfInChunks(
   fullText: string,
   totalPages: number,
   fileName: string,
-): Promise<{ diagnoses: ExtractedDiagnosis[]; rawAnalysis: string }> {
+): Promise<AnalysisResult> {
   const PAGES_PER_CHUNK = 10;
   const charsPerPage = Math.max(Math.floor(fullText.length / totalPages), 200);
   const charsPerChunk = charsPerPage * PAGES_PER_CHUNK;
@@ -1083,6 +1175,7 @@ async function analyzeTextLayerPdfInChunks(
 
   const allDiagnoses: ExtractedDiagnosis[] = [];
   const rawParts: string[] = [];
+  let chunksFailed = 0;
 
   for (let i = 0; i < numChunks; i++) {
     const chunkStart = i * charsPerChunk;
@@ -1106,7 +1199,8 @@ async function analyzeTextLayerPdfInChunks(
       console.log(`[ANALYZE] Text chunk ${i + 1} response: ${raw.length} chars`);
       rawParts.push(`--- ${label} ---\n${raw}`);
 
-      const chunkDiagnoses = parseDiagnosesFromResponse(raw);
+      // Verify quotes against this chunk's source text (req. 7).
+      const chunkDiagnoses = verifyCitations(parseDiagnosesFromResponse(raw), chunkText, totalPages);
       const chunkFirstPage = String(estStartPage);
       chunkDiagnoses.forEach((d) => {
         if (!d.pageNumber || !String(d.pageNumber).trim()) d.pageNumber = chunkFirstPage;
@@ -1114,8 +1208,9 @@ async function analyzeTextLayerPdfInChunks(
       console.log(`[ANALYZE] Text chunk ${i + 1} found ${chunkDiagnoses.length} diagnosis(es)`);
       allDiagnoses.push(...chunkDiagnoses);
     } catch (chunkErr: any) {
-      console.warn(`[ANALYZE] Text chunk ${i + 1} failed: ${chunkErr.message}`);
-      rawParts.push(`--- ${label} --- ERROR: ${chunkErr.message}`);
+      chunksFailed++;
+      console.warn(`[ANALYZE] Text chunk ${i + 1} failed (${chunkErr?.name || "Error"})`);
+      rawParts.push(`--- ${label} --- ERROR (chunk could not be analyzed)`);
       // Continue with remaining chunks — don't abort the whole analysis
     }
   }
@@ -1129,15 +1224,23 @@ async function analyzeTextLayerPdfInChunks(
     return true;
   });
 
-  console.log(`[ANALYZE] Chunked text analysis complete: ${allDiagnoses.length} total → ${deduped.length} unique diagnoses`);
-  return { diagnoses: deduped, rawAnalysis: rawParts.join("\n\n") };
+  const processed = numChunks - chunksFailed;
+  console.log(`[ANALYZE] Chunked text analysis: ${allDiagnoses.length} total → ${deduped.length} unique; ${processed}/${numChunks} chunks processed`);
+  const status: AnalysisStatus = chunksFailed === 0 ? "complete" : (processed === 0 ? "unsuccessful" : "partial");
+  return {
+    diagnoses: deduped,
+    rawAnalysis: rawParts.join("\n\n"),
+    status,
+    pages: { total: totalPages, processed: Math.min(processed * PAGES_PER_CHUNK, totalPages), failed: Math.min(chunksFailed * PAGES_PER_CHUNK, totalPages) },
+    message: chunksFailed === 0 ? undefined : `${chunksFailed} of ${numChunks} sections could not be analyzed; results are partial.`,
+  };
 }
 
 /** Send extracted plain text to the AI for diagnosis extraction */
 async function analyzeExtractedText(
   text: string,
   fileName: string
-): Promise<{ diagnoses: ExtractedDiagnosis[]; rawAnalysis: string }> {
+): Promise<AnalysisResult> {
   const MAX_TEXT_CHARS = 500000; // ~125k tokens, supports ~600+ pages of text
   const textForAI = text.slice(0, MAX_TEXT_CHARS);
   const wasTruncated = text.length > MAX_TEXT_CHARS;
@@ -1153,9 +1256,17 @@ async function analyzeExtractedText(
   ], 4096, 0.3);
 
   console.log(`[ANALYZE] AI text analysis response: ${raw.length} chars`);
-  const diagnoses = parseDiagnosesFromResponse(raw);
+  // Verify quotes against the text we actually sent to the model (req. 7).
+  const diagnoses = verifyCitations(parseDiagnosesFromResponse(raw), textForAI);
   console.log(`[ANALYZE] Parsed ${diagnoses.length} diagnoses`);
-  return { diagnoses, rawAnalysis: raw };
+  return {
+    diagnoses,
+    rawAnalysis: raw,
+    status: wasTruncated ? "partial" : "complete",
+    message: wasTruncated
+      ? "Document was longer than the analysis limit; only the first portion was reviewed."
+      : undefined,
+  };
 }
 
 function parseDiagnosesFromResponse(raw: string): ExtractedDiagnosis[] {
@@ -1176,28 +1287,55 @@ function parseDiagnosesFromResponse(raw: string): ExtractedDiagnosis[] {
   try {
     const arr = JSON.parse(cleaned);
     if (!Array.isArray(arr)) {
-      console.warn(`[ANALYZE] parseDiagnoses: parsed JSON is not an array (type=${typeof arr})`);
-      // If it's a single object, wrap it
-      if (arr && typeof arr === "object" && (arr.conditionName || arr.condition_name)) {
-        return [mapDiagnosisItem(arr)];
+      // A single object is acceptable only if it maps to a valid diagnosis; otherwise rejected.
+      if (arr && typeof arr === "object") {
+        const one = mapDiagnosisItem(arr);
+        return one ? [one] : [];
       }
+      console.warn(`[ANALYZE] parseDiagnoses: parsed JSON is not an array or object (type=${typeof arr})`);
       return [];
     }
-    return arr.map(mapDiagnosisItem);
+    // Strictly reject malformed/unsupported items rather than coercing them into placeholder
+    // "Unspecified condition" rows (M5 req. 5).
+    const mapped = arr.map(mapDiagnosisItem).filter((d): d is ExtractedDiagnosis => d !== null);
+    const rejected = arr.length - mapped.length;
+    if (rejected > 0) console.warn(`[ANALYZE] parseDiagnoses: rejected ${rejected} malformed/unsupported item(s)`);
+    return mapped;
   } catch (parseErr: any) {
-    console.warn(`[ANALYZE] parseDiagnoses: JSON parse failed: ${parseErr.message}`);
-    console.warn(`[ANALYZE] parseDiagnoses: raw response (first 500): ${raw.slice(0, 500)}`);
+    // Do NOT log the raw AI response (may contain PHI). Log only the failure class.
+    console.warn(`[ANALYZE] parseDiagnoses: JSON parse failed (${parseErr?.name || "SyntaxError"})`);
     return [];
   }
 }
 
-function mapDiagnosisItem(item: any): ExtractedDiagnosis {
+const SUPPORTED_CONNECTION_TYPES = new Set(["direct", "secondary"]);
+
+/**
+ * Map a raw AI item to an ExtractedDiagnosis, or return null to REJECT it (M5 req. 5). Rejected:
+ * non-objects, items with no real condition name, and items whose connectionType is present but
+ * unsupported. We never invent an "Unspecified condition".
+ */
+function mapDiagnosisItem(item: any): ExtractedDiagnosis | null {
+  if (!item || typeof item !== "object") return null;
+  const name = String(item.conditionName || item.condition_name || "").trim();
+  if (!name || /^(unspecified|unknown|n\/?a|none|not specified)$/i.test(name)) return null;
+
+  const rawConn = (item.connectionType ?? item.connection_type);
+  let connectionType: "direct" | "secondary";
+  if (rawConn === undefined || rawConn === null || rawConn === "") {
+    connectionType = "direct"; // supported default when the model omits it
+  } else {
+    const c = String(rawConn).trim().toLowerCase();
+    if (!SUPPORTED_CONNECTION_TYPES.has(c)) return null; // unsupported value → reject the item
+    connectionType = c as "direct" | "secondary";
+  }
+
   return {
-    conditionName: String(item.conditionName || item.condition_name || "").trim() || "Unspecified condition",
+    conditionName: name,
     diagnosticCode: String(item.diagnosticCode || item.diagnostic_code || "").trim(),
     cfrReference: String(item.cfrReference || item.cfr_reference || "").trim(),
     onsetDate: String(item.onsetDate || item.onset_date || "").trim(),
-    connectionType: item.connectionType === "secondary" ? "secondary" : "direct",
+    connectionType,
     isPresumptive: Boolean(item.isPresumptive ?? item.is_presumptive),
     sourceDocument: String(item.sourceDocument || item.source_document || "").trim(),
     supportingQuotes: Array.isArray(item.supportingQuotes) ? item.supportingQuotes : (Array.isArray(item.supporting_quotes) ? item.supporting_quotes : []),

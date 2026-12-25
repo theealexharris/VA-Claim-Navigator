@@ -33,6 +33,16 @@ async function makeTextPdf(pages = 1): Promise<Buffer> {
   }
   return Buffer.from(await doc.save());
 }
+async function makeImageOnlyPdf(): Promise<Buffer> {
+  // A PDF whose pages carry only a raster image (no text layer) — simulates a scanned document, so
+  // pdf-parse extracts ~no text and the engine must use the OCR pathway.
+  const { PDFDocument } = await import("pdf-lib");
+  const doc = await PDFDocument.create();
+  const png = await doc.embedPng(PNG_1x1);
+  const p = doc.addPage([612, 792]);
+  p.drawImage(png, { x: 0, y: 0, width: 612, height: 792 });
+  return Buffer.from(await doc.save());
+}
 async function makeDocx(): Promise<Buffer> {
   const { Document, Packer, Paragraph, TextRun } = await import("docx");
   const d = new Document({ sections: [{ children: [new Paragraph({ children: [new TextRun("Synthetic DOCX medical note: tinnitus, synthetic only.")] })] }] });
@@ -95,6 +105,58 @@ async function main() {
     const r = await analyzeMedicalRecords("", "application/pdf", "rec.pdf", "synthetic text", undefined);
     assert.ok(Array.isArray(r.diagnoses) && r.diagnoses.length === 0);
     __setAIProviderForTests(new MockAIProvider({ mode: "ok" }));
+  });
+
+  // ── POSITIVE extraction (req. 4) + strict rejection (req. 5) + citation verification (req. 7) ──
+  const SOURCE = "Synthetic record. Veteran was diagnosed with tinnitus (DC 6260) in service. " +
+    "Chronic lumbar strain was noted on exam. All data is synthetic — no real veteran.";
+  // Valid structured response mixing: a well-supported finding, a finding whose quote is NOT in the
+  // source, an empty-name (malformed) item, and an unsupported connectionType.
+  const STRUCTURED = JSON.stringify([
+    { conditionName: "Tinnitus", diagnosticCode: "6260", cfrReference: "§ 4.87", connectionType: "direct",
+      supportingQuotes: ["diagnosed with tinnitus"], pageNumber: "1", category: "AUDITORY" },
+    { conditionName: "PTSD", connectionType: "direct",
+      supportingQuotes: ["an invented quote that does not appear anywhere in the record text"], pageNumber: "1" },
+    { conditionName: "", connectionType: "direct", supportingQuotes: [] },
+    { conditionName: "Lumbar strain", connectionType: "totally-unsupported-type" },
+  ]);
+  const structuredProvider = {
+    name: "structured", available: true, listModels: () => ["m"],
+    complete: async () => STRUCTURED,
+  };
+
+  await check("positive: supported findings are extracted accurately", async () => {
+    __setAIProviderForTests(structuredProvider as any);
+    const r = await analyzeMedicalRecords("", "text/plain", "rec.txt", SOURCE, undefined);
+    assert.strictEqual(r.status, "complete");
+    const names = r.diagnoses.map((d: any) => d.conditionName).sort();
+    // Empty-name and unsupported-connectionType items are rejected (req. 5); 2 valid remain.
+    assert.deepStrictEqual(names, ["PTSD", "Tinnitus"]);
+    const tin = r.diagnoses.find((d: any) => d.conditionName === "Tinnitus");
+    assert.strictEqual(tin.diagnosticCode, "6260");
+    assert.strictEqual(tin.connectionType, "direct");
+  });
+
+  await check("citation verification: matched quote verified, fabricated quote dropped (req. 7)", async () => {
+    __setAIProviderForTests(structuredProvider as any);
+    const r = await analyzeMedicalRecords("", "text/plain", "rec.txt", SOURCE, undefined);
+    const tin = r.diagnoses.find((d: any) => d.conditionName === "Tinnitus");
+    const ptsd = r.diagnoses.find((d: any) => d.conditionName === "PTSD");
+    assert.strictEqual(tin.citationVerified, true, "quote present in source → verified");
+    assert.deepStrictEqual(tin.supportingQuotes, ["diagnosed with tinnitus"]);
+    assert.strictEqual(ptsd.citationVerified, false, "fabricated quote → unverified");
+    assert.deepStrictEqual(ptsd.supportingQuotes, [], "fabricated quote must be dropped");
+  });
+
+  await check("independent OCR: image-only (scanned) PDF processed without InsForge", async () => {
+    // provider is the mock (not 'insforge'), so the engine must use the provider-native OCR path.
+    __setAIProviderForTests(structuredProvider as any);
+    const buf = await makeImageOnlyPdf();
+    const r = await analyzeMedicalRecords("", "application/pdf", "scanned.pdf", undefined, buf);
+    assert.ok(["complete", "partial"].includes(r.status), `expected complete/partial, got ${r.status}`);
+    assert.ok(r.diagnoses.length >= 1, "scanned OCR via provider-native path should extract findings");
+    // OCR has no reliable source text, so citations are not asserted as verified.
+    assert.ok(r.diagnoses.every((d: any) => d.citationVerified === false), "OCR citations must be unverified");
   });
 
   __setAIProviderForTests(null);
