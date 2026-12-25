@@ -44,6 +44,19 @@
 - **Current status:** **manually suspended.** Environment variables and the SSL/TLS certificate
   (Supabase CA Secret File) are **preserved remotely** — no re-entry of credentials needed to resume.
 
+## Phase II progress
+- **Milestone 1 (assessment)** — complete. See `PHASE-II-MILESTONE-1-ASSESSMENT.md` (recovery,
+  InsForge dependency matrix, blockers). Decisions recorded: AI = Anthropic primary / OpenAI secondary
+  / mock provider (no paid activation without approval).
+- **Milestone 2 (Supabase functional completion)** — complete. See `PHASE-II-MILESTONE-2-REPORT.md`.
+  Fixed a systemic field-mapping defect: `create`/`update` for the eight veteran-data tables sent
+  camelCase keys to snake_case columns (writes would fail), and list/create/update returned raw
+  snake_case (client saw undefined fields). Added bidirectional mapping (`keysToSnake` +
+  `rowToCamel`/`rowsToCamel`) across those tables; users/referrals/Stripe/supplemental/site_stats keep
+  their bespoke mappers. New offline regression: `test:mapping` (8) and `test:adapter` (4, end-to-end).
+  Full offline gate + client build green. No DB/deploy/AI/Stripe/GHL/email/analytics change.
+- **Next:** Milestone 3 (independent AI architecture) — **held for owner authorization.**
+
 ## External integrations — INACTIVE in staging (verified)
 All gated off; staging sets none of the activating credentials:
 - **Stripe:** requires `STRIPE_SECRET_KEY`/`STRIPE_PUBLISHABLE_KEY`/`STRIPE_WEBHOOK_SECRET` — unset.

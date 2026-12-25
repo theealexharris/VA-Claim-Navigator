@@ -79,6 +79,23 @@ export function rowToCamel<T extends Record<string, any>>(row: T | null | undefi
 }
 const rowsToCamel = (rows: any[] | null | undefined): any[] => Array.isArray(rows) ? rows.map(rowToCamel) : [];
 
+// Write-side inverse of rowToCamel: the route layer builds payloads in the Insforge/Drizzle camelCase
+// shape (e.g. `userId`, `conditionName`), but PostgREST requires exact snake_case column names. Convert
+// camelCase keys to snake_case before insert/update so writes do not fail on unknown columns. Keys that
+// are already snake_case are unchanged (no uppercase to convert); `undefined` values are dropped so they
+// don't overwrite columns. Used ONLY for the veteran-data CRUD tables — users/referrals keep their own
+// bespoke mappers (USER_CAMEL_TO_SNAKE, privileged-column strips), and Stripe tables are untouched.
+export function keysToSnake(obj: Record<string, any> | null | undefined): Record<string, any> {
+  if (!obj || typeof obj !== 'object') return obj as any;
+  const out: Record<string, any> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (v === undefined) continue;
+    const snake = k.replace(/[A-Z]/g, (c) => '_' + c.toLowerCase());
+    out[snake] = v;
+  }
+  return out;
+}
+
 /**
  * Supabase Storage Service
  * Implements IStorage using supabase-js (PostgREST) — user JWT client enforces RLS isolation. 
@@ -153,7 +170,7 @@ export class SupabaseStorageService implements IStorage {
       .order('date_entered', { ascending: false });
 
     if (error) return [];
-    return data || [];
+    return rowsToCamel(data);
   }
 
   async getServiceHistoryById(id: string, accessToken?: string): Promise<any> {
@@ -164,30 +181,30 @@ export class SupabaseStorageService implements IStorage {
       .maybeSingle();
 
     if (error) return undefined;
-    return data || undefined;
+    return rowToCamel(data);
   }
 
   async createServiceHistory(history: any, accessToken?: string): Promise<any> {
     const { data, error } = await this.getClient(accessToken)
       .from('service_history')
-      .insert([history])
+      .insert([keysToSnake(history)])
       .select()
       .single();
 
     if (error) throw new Error(`Failed to create service history: ${error.message}`);
-    return data;
+    return rowToCamel(data);
   }
 
   async updateServiceHistory(id: string, history: Partial<any>, accessToken?: string): Promise<any> {
     const { data, error } = await this.getClient(accessToken)
       .from('service_history')
-      .update(history)
+      .update(keysToSnake(history))
       .eq('id', id)
       .select()
       .maybeSingle();
 
     if (error) return undefined;
-    return data || undefined;
+    return rowToCamel(data);
   }
 
   async deleteServiceHistory(id: string, accessToken?: string): Promise<void> {
@@ -208,7 +225,7 @@ export class SupabaseStorageService implements IStorage {
       .order('created_at', { ascending: false });
 
     if (error) return [];
-    return data || [];
+    return rowsToCamel(data);
   }
 
   async getMedicalConditionById(id: string, accessToken?: string): Promise<any> {
@@ -219,30 +236,30 @@ export class SupabaseStorageService implements IStorage {
       .maybeSingle();
 
     if (error) return undefined;
-    return data || undefined;
+    return rowToCamel(data);
   }
 
   async createMedicalCondition(condition: any, accessToken?: string): Promise<any> {
     const { data, error } = await this.getClient(accessToken)
       .from('medical_conditions')
-      .insert([condition])
+      .insert([keysToSnake(condition)])
       .select()
       .single();
 
     if (error) throw new Error(`Failed to create medical condition: ${error.message}`);
-    return data;
+    return rowToCamel(data);
   }
 
   async updateMedicalCondition(id: string, condition: Partial<any>, accessToken?: string): Promise<any> {
     const { data, error } = await this.getClient(accessToken)
       .from('medical_conditions')
-      .update(condition)
+      .update(keysToSnake(condition))
       .eq('id', id)
       .select()
       .maybeSingle();
 
     if (error) return undefined;
-    return data || undefined;
+    return rowToCamel(data);
   }
 
   async deleteMedicalCondition(id: string, accessToken?: string): Promise<void> {
@@ -263,7 +280,7 @@ export class SupabaseStorageService implements IStorage {
       .order('updated_at', { ascending: false });
 
     if (error) return [];
-    return data || [];
+    return rowsToCamel(data);
   }
 
   async getClaim(id: string, accessToken?: string): Promise<any> {
@@ -281,24 +298,24 @@ export class SupabaseStorageService implements IStorage {
   async createClaim(claim: any, accessToken?: string): Promise<any> {
     const { data, error } = await this.getClient(accessToken)
       .from('claims')
-      .insert([claim])
+      .insert([keysToSnake(claim)])
       .select()
       .single();
 
     if (error) throw new Error(`Failed to create claim: ${error.message}`);
-    return data;
+    return rowToCamel(data);
   }
 
   async updateClaim(id: string, claim: Partial<any>, accessToken?: string): Promise<any> {
     const { data, error } = await this.getClient(accessToken)
       .from('claims')
-      .update({ ...claim, updated_at: new Date().toISOString() })
+      .update({ ...keysToSnake(claim), updated_at: new Date().toISOString() })
       .eq('id', id)
       .select()
       .maybeSingle();
 
     if (error) return undefined;
-    return data || undefined;
+    return rowToCamel(data);
   }
 
   async deleteClaim(id: string, accessToken?: string): Promise<void> {
@@ -319,7 +336,7 @@ export class SupabaseStorageService implements IStorage {
       .order('created_at', { ascending: false });
 
     if (error) return [];
-    return data || [];
+    return rowsToCamel(data);
   }
 
   async getLayStatementById(id: string, accessToken?: string): Promise<any> {
@@ -341,30 +358,30 @@ export class SupabaseStorageService implements IStorage {
       .order('created_at', { ascending: false });
 
     if (error) return [];
-    return data || [];
+    return rowsToCamel(data);
   }
 
   async createLayStatement(statement: any, accessToken?: string): Promise<any> {
     const { data, error } = await this.getClient(accessToken)
       .from('lay_statements')
-      .insert([statement])
+      .insert([keysToSnake(statement)])
       .select()
       .single();
 
     if (error) throw new Error(`Failed to create lay statement: ${error.message}`);
-    return data;
+    return rowToCamel(data);
   }
 
   async updateLayStatement(id: string, statement: Partial<any>, accessToken?: string): Promise<any> {
     const { data, error } = await this.getClient(accessToken)
       .from('lay_statements')
-      .update({ ...statement, updated_at: new Date().toISOString() })
+      .update({ ...keysToSnake(statement), updated_at: new Date().toISOString() })
       .eq('id', id)
       .select()
       .maybeSingle();
 
     if (error) return undefined;
-    return data || undefined;
+    return rowToCamel(data);
   }
 
   async deleteLayStatement(id: string, accessToken?: string): Promise<void> {
@@ -385,7 +402,7 @@ export class SupabaseStorageService implements IStorage {
       .order('created_at', { ascending: false });
 
     if (error) return [];
-    return data || [];
+    return rowsToCamel(data);
   }
 
   async getBuddyStatementById(id: string, accessToken?: string): Promise<any> {
@@ -407,30 +424,30 @@ export class SupabaseStorageService implements IStorage {
       .order('created_at', { ascending: false });
 
     if (error) return [];
-    return data || [];
+    return rowsToCamel(data);
   }
 
   async createBuddyStatement(statement: any, accessToken?: string): Promise<any> {
     const { data, error } = await this.getClient(accessToken)
       .from('buddy_statements')
-      .insert([statement])
+      .insert([keysToSnake(statement)])
       .select()
       .single();
 
     if (error) throw new Error(`Failed to create buddy statement: ${error.message}`);
-    return data;
+    return rowToCamel(data);
   }
 
   async updateBuddyStatement(id: string, statement: Partial<any>, accessToken?: string): Promise<any> {
     const { data, error } = await this.getClient(accessToken)
       .from('buddy_statements')
-      .update(statement)
+      .update(keysToSnake(statement))
       .eq('id', id)
       .select()
       .maybeSingle();
 
     if (error) return undefined;
-    return data || undefined;
+    return rowToCamel(data);
   }
 
   async deleteBuddyStatement(id: string, accessToken?: string): Promise<void> {
@@ -479,7 +496,7 @@ export class SupabaseStorageService implements IStorage {
   async createDocument(document: any, accessToken?: string): Promise<any> {
     const { data, error } = await this.getClient(accessToken)
       .from('documents')
-      .insert([document])
+      .insert([keysToSnake(document)])
       .select()
       .single();
 
@@ -505,7 +522,7 @@ export class SupabaseStorageService implements IStorage {
       .order('updated_at', { ascending: false });
 
     if (error) return [];
-    return data || [];
+    return rowsToCamel(data);
   }
 
   async getAppeal(id: string, accessToken?: string): Promise<any> {
@@ -522,24 +539,24 @@ export class SupabaseStorageService implements IStorage {
   async createAppeal(appeal: any, accessToken?: string): Promise<any> {
     const { data, error } = await this.getClient(accessToken)
       .from('appeals')
-      .insert([appeal])
+      .insert([keysToSnake(appeal)])
       .select()
       .single();
 
     if (error) throw new Error(`Failed to create appeal: ${error.message}`);
-    return data;
+    return rowToCamel(data);
   }
 
   async updateAppeal(id: string, appeal: Partial<any>, accessToken?: string): Promise<any> {
     const { data, error } = await this.getClient(accessToken)
       .from('appeals')
-      .update({ ...appeal, updated_at: new Date().toISOString() })
+      .update({ ...keysToSnake(appeal), updated_at: new Date().toISOString() })
       .eq('id', id)
       .select()
       .maybeSingle();
 
     if (error) return undefined;
-    return data || undefined;
+    return rowToCamel(data);
   }
 
   async deleteAppeal(id: string, accessToken?: string): Promise<void> {
@@ -701,7 +718,7 @@ export class SupabaseStorageService implements IStorage {
 
     const { data, error } = await query;
     if (error) return [];
-    return data || [];
+    return rowsToCamel(data);
   }
 
   async getConsultation(id: string, accessToken?: string): Promise<any> {
@@ -718,24 +735,24 @@ export class SupabaseStorageService implements IStorage {
   async createConsultation(consultation: any, accessToken?: string): Promise<any> {
     const { data, error } = await this.getClient(accessToken)
       .from('consultations')
-      .insert([consultation])
+      .insert([keysToSnake(consultation)])
       .select()
       .single();
 
     if (error) throw new Error(`Failed to create consultation: ${error.message}`);
-    return data;
+    return rowToCamel(data);
   }
 
   async updateConsultation(id: string, consultation: Partial<any>, accessToken?: string): Promise<any> {
     const { data, error } = await this.getClient(accessToken)
       .from('consultations')
-      .update(consultation)
+      .update(keysToSnake(consultation))
       .eq('id', id)
       .select()
       .maybeSingle();
 
     if (error) return undefined;
-    return data || undefined;
+    return rowToCamel(data);
   }
 
   async cancelConsultation(id: string, accessToken?: string): Promise<any> {

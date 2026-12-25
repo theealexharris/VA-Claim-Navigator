@@ -26,7 +26,8 @@
     "staging:repair-perms": "tsx server/supabase/repair-permissions.ts",
     "test:perms": "tsx server/supabase/testRepairPerms.ts",
     "test:analytics": "tsx server/supabase/testAnalyticsGate.ts",
-    "test:mapping": "tsx server/supabase/testStorageMapping.ts"
+    "test:mapping": "tsx server/supabase/testStorageMapping.ts",
+    "test:adapter": "tsx server/supabase/testAdapterMapping.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",
