@@ -22,9 +22,17 @@ function envList(name: string): string[] | undefined {
   if (!v) return undefined;
   return v.split(",").map((s) => s.trim()).filter(Boolean);
 }
+/** Positive-integer env (value must be > 0 to override the default). */
 function envInt(name: string, dflt: number): number {
   const n = parseInt((process.env[name] || "").trim(), 10);
   return Number.isFinite(n) && n > 0 ? n : dflt;
+}
+/** Non-negative-integer env — an explicitly configured ZERO is respected (req. 5). */
+function envIntNonNeg(name: string, dflt: number): number {
+  const raw = (process.env[name] || "").trim();
+  if (raw === "") return dflt;
+  const n = parseInt(raw, 10);
+  return Number.isFinite(n) && n >= 0 ? n : dflt;
 }
 
 export interface AIConfig {
@@ -33,7 +41,8 @@ export interface AIConfig {
   maxRetries: number;          // retries per model WITHIN a provider (not across providers)
   maxTokensCap: number;        // hard cap applied to any request's maxTokens
   rateLimitPerMin: number;     // per-process request rate limit (usage control)
-  tokenBudget: number;         // 0 = unlimited; otherwise approx output-token budget per process
+  tokenBudget: number;         // 0 = unlimited; otherwise approx (input+output) token budget per process
+  maxConcurrent: number;       // 0 = unlimited; otherwise max simultaneous in-flight AI requests
   fastModels?: string[];
   smartModels?: string[];
 }
@@ -51,10 +60,11 @@ export function getAIConfig(): AIConfig {
   return {
     provider: resolveProvider(),
     timeoutMs: envInt("AI_TIMEOUT_MS", 30000),
-    maxRetries: Math.max(0, envInt("AI_MAX_RETRIES", 1)),
+    maxRetries: envIntNonNeg("AI_MAX_RETRIES", 1), // explicit 0 => no retries (req. 5)
     maxTokensCap: envInt("AI_MAX_TOKENS_CAP", 4000),
     rateLimitPerMin: envInt("AI_RATE_LIMIT_PER_MIN", 60),
-    tokenBudget: Math.max(0, parseInt((process.env.AI_TOKEN_BUDGET || "0").trim(), 10) || 0),
+    tokenBudget: envIntNonNeg("AI_TOKEN_BUDGET", 0),
+    maxConcurrent: envIntNonNeg("AI_MAX_CONCURRENT", 0),
     fastModels: envList("AI_FAST_MODELS"),
     smartModels: envList("AI_SMART_MODELS"),
   };

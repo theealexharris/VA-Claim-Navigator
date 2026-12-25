@@ -29,7 +29,10 @@
     "test:mapping": "tsx server/supabase/testStorageMapping.ts",
     "test:adapter": "tsx server/supabase/testAdapterMapping.ts",
     "test:crud": "tsx server/supabase/testCrudLive.ts",
-    "test:ai": "tsx server/ai/testAIProvider.ts"
+    "test:ai": "tsx server/ai/testAIProvider.ts",
+    "test:ai-content": "tsx server/ai/testAIContent.ts",
+    "test:docengine": "tsx server/documents/testDocEngine.ts",
+    "test:phase2": "tsx server/documents/testPhase2.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",

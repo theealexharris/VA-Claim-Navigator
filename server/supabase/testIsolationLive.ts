@@ -10,7 +10,7 @@
  */
 import { assertStagingTarget } from "./guards";
 import { adminClient, authClient, userClient } from "./client";
-import { uploadUserFile, deleteUserFiles, UPLOADS_BUCKET } from "./storage";
+import { uploadUserFile, deleteUserFile, UPLOADS_BUCKET } from "./storage";
 
 const EMAIL1 = "synthetic.tester1@example.test";
 const EMAIL2 = "synthetic.tester2@example.test";
@@ -125,8 +125,11 @@ async function main() {
   if (list2.error) { failures++; console.error(`  ✗ admin reference query failed (storage list u2): ${list2.error.message}`); }
   ok("user2's namespace does NOT contain user1's object",
     !list2.error && Array.isArray(list2.data) && !list2.data.some((o: any) => o.name.includes("iso-test.txt")));
-  const removed = await deleteUserFiles(u1.id);
-  ok("deleteUserFiles removed the test object(s)", removed >= 1);
+  // Cleanup removes ONLY the object this test created (not the whole namespace), then verifies it.
+  await deleteUserFile(up.key);
+  const postList = await admin.storage.from(UPLOADS_BUCKET).list(`u/${u1.id}/`, { limit: 100 });
+  ok("cleanup removed ONLY the test-created object", !postList.error && Array.isArray(postList.data)
+    && !postList.data.some((o: any) => o.name.includes("iso-test.txt")));
 
   console.log(`\n${failures ? "FAILED" : "ALL PASS"} — isolation checks`);
   process.exit(failures ? 1 : 0);

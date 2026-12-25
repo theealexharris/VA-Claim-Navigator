@@ -30,8 +30,13 @@ export class MockAIProvider implements AIProvider {
       case "unavailable":
         throw new AIUnavailableError("mock: service unavailable");
       case "timeout":
-        // Exceed any reasonable timeout so the caller's timeout wrapper triggers.
-        await new Promise((r) => setTimeout(r, (opts.timeoutMs ?? 30000) + 5000));
+        // Exceed any reasonable timeout so the caller's timeout wrapper triggers. Honor the abort
+        // signal so cancellation actually frees this timer (req. 4) instead of leaking it.
+        await new Promise<void>((resolve, reject) => {
+          const t = setTimeout(resolve, (opts.timeoutMs ?? 30000) + 5000);
+          const sig = (opts as any).signal as AbortSignal | undefined;
+          if (sig) sig.addEventListener("abort", () => { clearTimeout(t); const e: any = new Error("aborted"); e.name = "AbortError"; reject(e); }, { once: true });
+        });
         return "(should have timed out)";
       case "malformed":
         // Deliberately not valid JSON — exercises output validation on JSON-expecting callers.

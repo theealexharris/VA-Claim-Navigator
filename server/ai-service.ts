@@ -813,7 +813,7 @@ export async function analyzeMedicalRecords(
     /\.(txt|csv|json|xml|md)$/i.test(fileName);
 
   const fileSizeMB = fileBuffer ? fileBuffer.length / (1024 * 1024) : 0;
-  console.log(`[ANALYZE] Starting analysis: file=${fileName}, type=${fileType}, size=${fileSizeMB.toFixed(1)}MB, isPdf=${isPdf}, isImage=${isImage}, hasBuffer=${!!fileBuffer}, hasFileData=${!!fileData}, hasExtractedText=${!!(extractedText && extractedText.trim())}`);
+  console.log(`[ANALYZE] Starting analysis: type=${fileType}, size=${fileSizeMB.toFixed(1)}MB, isPdf=${isPdf}, isImage=${isImage}, hasBuffer=${!!fileBuffer}, hasFileData=${!!fileData}, hasExtractedText=${!!(extractedText && extractedText.trim())}`);
 
   // ─────────────────────────────────────────────────────
   // 0. Pre-supplied extracted text (e.g. client-side OCR)
@@ -836,7 +836,7 @@ export async function analyzeMedicalRecords(
           : null;
 
     if (base64Img) {
-      console.log(`[ANALYZE] Sending image to AI vision: ${fileName}`);
+      console.log(`[ANALYZE] Sending image to AI vision`);
       const raw = await aiChat(SMART_MODEL, [
         { role: "system", content: MEDICAL_RECORD_EXTRACTION_PROMPT },
         {
@@ -891,7 +891,7 @@ export async function analyzeMedicalRecords(
     if (sizeMB < 25) {
       try {
         const oneShotBase64 = `data:application/pdf;base64,${bufferToUse.toString("base64")}`;
-        console.log(`[ANALYZE] Trying one-shot fileParser for ${fileName} (${sizeMB.toFixed(1)}MB)`);
+        console.log(`[ANALYZE] Trying one-shot fileParser (${sizeMB.toFixed(1)}MB)`);
         const raw = await aiChat(
           SMART_MODEL,
           [
@@ -961,7 +961,7 @@ export async function analyzeMedicalRecords(
     }
   }
 
-  console.log(`[ANALYZE] No usable content could be extracted from ${fileName}`);
+  console.log(`[ANALYZE] No usable content could be extracted from the uploaded file`);
   return { diagnoses: [], rawAnalysis: "No text could be extracted from the document. Please try a different file format (PDF, DOCX, or image)." };
 }
 
@@ -1038,7 +1038,7 @@ async function analyzeScannedPdfInChunks(
       chunkDiagnoses.forEach((d) => {
         if (!d.pageNumber || !String(d.pageNumber).trim()) d.pageNumber = chunkFirstPage;
       });
-      console.log(`[ANALYZE]   chunk ${i + 1} found ${chunkDiagnoses.length} diagnosis(es): ${chunkDiagnoses.map(d => d.conditionName).join(", ") || "(none)"}`);
+      console.log(`[ANALYZE]   chunk ${i + 1} found ${chunkDiagnoses.length} diagnosis(es)`);
       allDiagnoses.push(...chunkDiagnoses);
     } catch (chunkErr: any) {
       console.warn(`[ANALYZE]   chunk ${i + 1} failed: ${chunkErr.message}`);
@@ -1111,7 +1111,7 @@ async function analyzeTextLayerPdfInChunks(
       chunkDiagnoses.forEach((d) => {
         if (!d.pageNumber || !String(d.pageNumber).trim()) d.pageNumber = chunkFirstPage;
       });
-      console.log(`[ANALYZE] Text chunk ${i + 1} found ${chunkDiagnoses.length} diagnosis(es): ${chunkDiagnoses.map(d => d.conditionName).join(", ") || "(none)"}`);
+      console.log(`[ANALYZE] Text chunk ${i + 1} found ${chunkDiagnoses.length} diagnosis(es)`);
       allDiagnoses.push(...chunkDiagnoses);
     } catch (chunkErr: any) {
       console.warn(`[ANALYZE] Text chunk ${i + 1} failed: ${chunkErr.message}`);
@@ -1152,9 +1152,9 @@ async function analyzeExtractedText(
     },
   ], 4096, 0.3);
 
-  console.log(`[ANALYZE] AI text analysis response: ${raw.length} chars, first 300: ${raw.slice(0, 300)}`);
+  console.log(`[ANALYZE] AI text analysis response: ${raw.length} chars`);
   const diagnoses = parseDiagnosesFromResponse(raw);
-  console.log(`[ANALYZE] Parsed ${diagnoses.length} diagnoses: ${diagnoses.map(d => d.conditionName).join(", ")}`);
+  console.log(`[ANALYZE] Parsed ${diagnoses.length} diagnoses`);
   return { diagnoses, rawAnalysis: raw };
 }
 

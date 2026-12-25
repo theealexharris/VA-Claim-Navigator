@@ -12,7 +12,7 @@
 import { createHmac } from "node:crypto";
 import { assertStagingTarget } from "./guards";
 import { adminClient, authClient, userClient } from "./client";
-import { deleteUserFiles } from "./storage";
+import { deleteUserFile } from "./storage";
 
 // When the owner-only staging lock is enabled, every request (incl. /api, /objects) must present the
 // staging access token out-of-band via X-Staging-Access so it coexists with Authorization: Bearer.
@@ -148,10 +148,10 @@ async function main() {
   ok("deleted document record is no longer present in u1's listing",
     Array.isArray(afterDel.body) && !afterDel.body.some((d: any) => d.id === d1));
 
-  // Cleanup
+  // Cleanup — remove ONLY the objects/rows this test created (not the whole namespace).
   const admin = adminClient();
   await admin.from("documents").delete().eq("id", d2);
-  await deleteUserFiles(u1.id).catch(() => {});
+  await deleteUserFile(key).catch(() => {});
 
   // No-skip guard: require that the expected number of assertions actually ran.
   ok("expected number of checks executed (no skipped setup)", ran >= 11);

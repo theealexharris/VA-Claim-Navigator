@@ -628,13 +628,9 @@ app.use((req, res, next) => {
   res.on("finish", () => {
     const duration = Date.now() - start;
     if (reqPath.startsWith("/api")) {
-      let logLine = `${req.method} ${reqPath} ${res.statusCode} in ${duration}ms`;
-      // Only log response body in development, and truncate to avoid logging sensitive data
-      if (capturedJsonResponse && process.env.NODE_ENV !== "production") {
-        const jsonStr = JSON.stringify(capturedJsonResponse);
-        logLine += ` :: ${jsonStr.length > 200 ? jsonStr.slice(0, 200) + "…" : jsonStr}`;
-      }
-      log(logLine);
+      // SECURITY (M4): never log response bodies — API responses carry PHI/PII (profiles with SSN,
+      // AI diagnoses, documents). Log only method, path, status, and duration.
+      log(`${req.method} ${reqPath} ${res.statusCode} in ${duration}ms`);
     }
   });
 

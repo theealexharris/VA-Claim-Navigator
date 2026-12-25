@@ -1604,20 +1604,44 @@ export async function registerRoutes(
       }
 
       const body = req.body && typeof req.body === "object" ? req.body : {};
-      const { fileData, fileType, fileName, extractedText, serverFilePath, fileId } = body;
+      const { fileData, fileType, fileName, extractedText, serverFilePath, fileId, objectPath } = body;
       const fileDataLen = typeof fileData === "string" ? fileData.length : 0;
+      const session = (req as any).insforgeSession;
+      // REDACTED log: no filenames/ids/paths (PHI) — only shapes/sizes.
       console.log("[ANALYZE] Request received:", {
-        fileId: fileId || "(none)",
         fileDataLength: fileDataLen,
         fileType: fileType || "(none)",
-        fileName: fileName || "(none)",
+        hasFileRef: !!(objectPath || fileId || serverFilePath),
         hasExtractedText: !!(extractedText && String(extractedText).trim()),
       });
 
-      // Primary path: read file from server disk (avoids large base64 payloads)
-      // Accept fileId (safe basename) or legacy serverFilePath (full path, validated)
-      const fileRef = fileId ? String(fileId).trim() : (serverFilePath ? String(serverFilePath).trim() : "");
-      if (fileRef) {
+      // ── Supabase mode (M4 req. 2): require a validated, USER-OWNED bucket reference. Arbitrary
+      // server paths are rejected, and a reference outside the caller's own "u/<id>/" namespace is
+      // forbidden (no cross-user file access). Download is ownership-checked by prefix before any
+      // bytes are read or sent to an AI provider. ──
+      if (isSupabaseBackend()) {
+        if (serverFilePath) {
+          return res.status(400).json({ message: "Server file paths are not permitted. Upload the document first." });
+        }
+        const rawRef = String(objectPath || fileId || "").trim().replace(/^\/objects\//, "");
+        if (rawRef) {
+          const { downloadUserFile, userObjectPrefix } = await import("./supabase/storage");
+          const prefix = userObjectPrefix(session.user.id); // "u/<uid>/"
+          if (!rawRef.startsWith(prefix)) {
+            console.warn("[ANALYZE] Rejected cross-user/non-namespaced storage reference");
+            return res.status(403).json({ message: "You do not have access to that file." });
+          }
+          let buf: Buffer;
+          try { buf = (await downloadUserFile(rawRef)).buffer; }
+          catch { return res.status(404).json({ message: "Uploaded file not found. Please re-upload the document." }); }
+          const result = await analyzeMedicalRecords("", fileType || "application/octet-stream", fileName || "document", extractedText, buf);
+          console.log(`[ANALYZE] Analysis complete: ${result.diagnoses.length} diagnoses found`);
+          return res.json(result);
+        }
+        // No storage ref: fall through to the user's own submitted content (base64/extractedText) below.
+      } else if (fileId || serverFilePath) {
+        // ── InsForge / production path (UNCHANGED behavior): temp-dir reference. ──
+        const fileRef = fileId ? String(fileId).trim() : String(serverFilePath).trim();
         // If fileRef looks like a basename (no path separators), resolve against TEMP_UPLOAD_DIR
         const isBasename = !fileRef.includes('/') && !fileRef.includes('\\') && !fileRef.includes('..');
         const resolvedPath = isBasename
@@ -1626,16 +1650,16 @@ export async function registerRoutes(
         const resolvedTempDir = path.resolve(TEMP_UPLOAD_DIR);
 
         if (!resolvedPath.startsWith(resolvedTempDir)) {
-          console.error("[ANALYZE] Path outside temp dir:", resolvedPath, "vs", resolvedTempDir);
+          console.error("[ANALYZE] Rejected: resolved path outside temp dir");
           return res.status(400).json({ message: "Invalid file path" });
         }
         if (!fs.existsSync(resolvedPath)) {
-          console.error("[ANALYZE] File not found on disk:", resolvedPath);
+          console.error("[ANALYZE] File not found on disk");
           return res.status(404).json({ message: "Uploaded file not found on server. Please re-upload the document." });
         }
 
         const stats = fs.statSync(resolvedPath);
-        console.log(`[ANALYZE] Reading file from disk: ${resolvedPath} (${(stats.size / (1024 * 1024)).toFixed(1)}MB)`);
+        console.log(`[ANALYZE] Reading file from disk (${(stats.size / (1024 * 1024)).toFixed(1)}MB)`);
 
         // Touch mtime so cleanup doesn't delete the file during long-running analysis
         try { fs.utimesSync(resolvedPath, new Date(), new Date()); } catch {}
@@ -1674,7 +1698,7 @@ export async function registerRoutes(
       const rawMessage = error?.message || "";
       const isTokenOrAuth =
         /invalid token|invalid_token|unauthorized|anon|api key|api_key|authentication|jwt|bearer|not configured|service key/i.test(rawMessage);
-      console.error("[ANALYZE] Analysis error:", isTokenOrAuth ? "(token/auth — sanitized)" : rawMessage, error.stack?.slice(0, 300));
+      console.error("[ANALYZE] Analysis error:", isTokenOrAuth ? "(token/auth — sanitized)" : "(error — see error type)", error?.name || "Error");
       const safeMessage = isTokenOrAuth
         ? "Analysis service is temporarily unavailable. Please add conditions manually in the Conditions step."
         : (rawMessage || "Failed to analyze medical records. Please try again.");

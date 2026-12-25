@@ -147,6 +147,21 @@ Runtime web service (staging), Health Check Path `/healthz`, branch = dev branch
 6. Do **not** migrate, reseed, deploy to production, merge, delete resources, activate integrations, or
    incur costs without explicit owner authorization.
 
+## Milestone 4 (2026-12-25) — Document-engine validation & M3 corrections
+All 10 Milestone-3 findings corrected; document engine validated offline with synthetic fixtures and
+mocked transports (no external AI calls). New AI content-translation layer (`server/ai/content.ts`) and
+provider serialization test (`test:ai-content`); real abort-based cancellation; `AI_MAX_RETRIES=0`
+honored; strengthened budget/concurrency accounting; new `test:docengine`; tightened live-test
+safeguards (`REQUIRE_LIVE_VERIFICATION=true` makes a required live gate fail hard). Offline gate all
+PASS (tsc 0; ai 21, ai-content 4, docengine 8, adapter 25, mapping 8, providers 11, phase2, verifyDataset,
+build OK); live suites PENDING. See `PHASE-II-MILESTONE-4-REPORT.md`.
+
+**Known gap:** scanned-PDF OCR still depends on the InsForge `fileParser`; text-layer PDFs, images, DOCX
+and pre-extracted text work provider-neutrally.
+
+When resuming live verification, also run `npm run test:crud` (synthetic accounts only) with staging
+credentials; it is guarded and refuses non-staging targets.
+
 ## Safety invariants (unchanged)
 Pricing/Stripe/billing/checkout/GoHighLevel untouched and inactive; all IP preserved; no customer
 or production data imported; no additional paid resources.

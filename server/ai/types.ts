@@ -22,6 +22,8 @@ export interface AICallOptions {
   maxTokens?: number;
   temperature?: number;
   timeoutMs?: number;
+  /** Abort signal — the orchestrator aborts the in-flight request when the timeout elapses. */
+  signal?: AbortSignal;
   /** Extra provider-specific options (passed through verbatim). Never put secrets here. */
   extra?: Record<string, any>;
 }

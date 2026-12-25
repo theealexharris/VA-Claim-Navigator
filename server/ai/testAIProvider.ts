@@ -164,6 +164,53 @@ async function main() {
     assert.ok(typeof g.ratingCriteria === "string"); // fallback object, not a throw
   });
 
+  // ── M4 corrections ──
+  await check("AI_MAX_RETRIES=0 is respected (exactly one attempt, no retry)", async () => {
+    resetEnv();
+    process.env.AI_MAX_RETRIES = "0";
+    let attempts = 0;
+    __setAIProviderForTests({ name: "count", available: true, listModels: () => ["m"],
+      complete: async () => { attempts++; throw new AIUnavailableError("boom"); } });
+    await assert.rejects(() => aiComplete(MSGS), (e: any) => e instanceof AIUnavailableError);
+    assert.strictEqual(attempts, 1, `expected 1 attempt, got ${attempts}`);
+  });
+
+  await check("timeout aborts the in-flight request (signal is aborted, timer freed)", async () => {
+    resetEnv();
+    process.env.AI_MAX_RETRIES = "0";
+    let sawAbort = false;
+    __setAIProviderForTests({ name: "slow", available: true, listModels: () => ["m"],
+      complete: (_m, o) => new Promise((_res, rej) => {
+        const sig = (o as any).signal as AbortSignal;
+        sig?.addEventListener("abort", () => { sawAbort = true; const e: any = new Error("aborted"); e.name = "AbortError"; rej(e); });
+      }) });
+    await assert.rejects(() => aiComplete(MSGS, { timeoutMs: 60 }), (e: any) => e instanceof AIUnavailableError);
+    assert.ok(sawAbort, "provider should have received an abort signal");
+  });
+
+  await check("concurrency cap trips AIBudgetError", async () => {
+    resetEnv();
+    process.env.AI_MAX_CONCURRENT = "1";
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    __setAIProviderForTests({ name: "gated", available: true, listModels: () => ["m"],
+      complete: async () => { await gate; return "ok"; } });
+    const first = aiComplete(MSGS);          // occupies the single slot
+    await new Promise((r) => setTimeout(r, 10));
+    await assert.rejects(() => aiComplete(MSGS), (e: any) => e instanceof AIBudgetError);
+    release(); await first;
+  });
+
+  await check("token budget counts INPUT tokens (req. 6)", async () => {
+    resetEnv();
+    process.env.AI_TOKEN_BUDGET = "5";
+    __setAIProviderForTests({ name: "io", available: true, listModels: () => ["m"],
+      complete: async () => "" + "x" }); // tiny output; input dominates
+    const big: AIMessage[] = [{ role: "user", content: "x".repeat(400) }]; // ~100 input tokens
+    await aiComplete(big);
+    await assert.rejects(() => aiComplete(big), (e: any) => e instanceof AIBudgetError);
+  });
+
   resetEnv();
   console.log(`\n${process.exitCode ? "FAILED" : "ALL PASS"} — ${passed} checks passed`);
 }
