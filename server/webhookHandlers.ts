@@ -1,8 +1,8 @@
 import Stripe from 'stripe';
 import { getUncachableStripeClient } from './stripeClient';
 import { getStorage } from './storage-provider';
-import * as affiliateStore from './affiliateStore';
-import { getWebhookLedger, setWebhookLedger, resetWebhookLedger, type WebhookEventLedger } from './stripe/webhookLedger';
+import { getWebhookLedger, setWebhookLedger, resetWebhookLedger, LedgerUnavailableError, type WebhookEventLedger } from './stripe/webhookLedger';
+import { getAffiliateService } from './affiliate/affiliateService';
 
 /**
  * Stripe webhook processing (M5 Part 2 + M6 Part 1).
@@ -72,7 +72,17 @@ export class WebhookHandlers {
    */
   static async handleEvent(event: Stripe.Event): Promise<void> {
     const ledger = getWebhookLedger();
-    const claim = await ledger.claim(event.id, event.type);
+    let claim;
+    try {
+      claim = await ledger.claim(event.id, event.type);
+    } catch (err: any) {
+      // A ledger datastore error is NOT a duplicate — signal retry so Stripe redelivers (M7 #4).
+      if (err instanceof LedgerUnavailableError) {
+        console.error(`[STRIPE WEBHOOK] Ledger unavailable for ${event.id} (${event.type}); will retry.`);
+        throw new RetryableWebhookError('Webhook ledger unavailable');
+      }
+      throw err;
+    }
     if (claim === 'already_done' || claim === 'duplicate') {
       console.log(`[STRIPE WEBHOOK] Event ${event.id} (${event.type}) ${claim} — skipped`);
       return;
@@ -95,10 +105,13 @@ export class WebhookHandlers {
       case 'checkout.session.completed': {
         const session = event.data.object as Stripe.Checkout.Session;
 
-        // (M6 #5) Validate payment completion before granting anything.
-        const paid = session.payment_status === 'paid' || session.payment_status === 'no_payment_required' || session.status === 'complete';
+        // (M6 #5 / M7 #5) Validate payment completion EXPLICITLY. A session can be status==='complete'
+        // while payment_status is 'unpaid' (e.g. async/invoice payment) — that must NOT grant. Require a
+        // true paid state (or a legitimately free session).
+        const ps = session.payment_status;
+        const paid = ps === 'paid' || ps === 'no_payment_required';
         if (!paid) {
-          console.log(`[STRIPE WEBHOOK] checkout.session ${session.id} not paid (payment_status=${session.payment_status}); no entitlement granted.`);
+          console.log(`[STRIPE WEBHOOK] checkout.session ${session.id} not paid (payment_status=${ps}, status=${session.status}); no entitlement granted.`);
           return;
         }
 
@@ -131,7 +144,8 @@ export class WebhookHandlers {
         if (affiliateRef && addonType !== 'supplemental_statement') {
           const amountPaid = (session.amount_total ?? 0) / 100;
           const email = session.customer_details?.email || session.customer_email || 'referral';
-          const referral = affiliateStore.recordConversion(affiliateRef, email, amountPaid);
+          // Idempotent on the Stripe event id so a retry/redelivery never double-credits (M7 #3).
+          const referral = await getAffiliateService().recordConversion(affiliateRef, email, amountPaid, event.id);
           if (referral) console.log(`[AFFILIATE] Conversion for code ${affiliateRef}: $${referral.monthlyEarn.toFixed(2)} commission`);
           else console.log(`[AFFILIATE] Conversion carried unknown code ${affiliateRef} — skipped`);
         }
@@ -157,11 +171,25 @@ export class WebhookHandlers {
         const customer = await stripe.customers.retrieve(customerId);
         // (M6 #9) Ownership: only act on the user named in THIS customer's metadata.
         if (!customer.deleted && customer.metadata?.userId) {
-          await storage.updateUser(customer.metadata.userId, {
+          const userId = customer.metadata.userId;
+          // (M7 #6) Verify the association against the user's STORED Stripe customer id. If the user
+          // record names a different customer, refuse to act — the metadata association is not trusted
+          // on its own. (A user with no stored customer id yet is allowed: first-time association.)
+          const user = await storage.getUser(userId);
+          if (!user) {
+            console.warn(`[STRIPE WEBHOOK] Subscription event for unknown user ${userId}; ignored.`);
+            break;
+          }
+          const storedCustomerId = (user as any).stripe_customer_id ?? (user as any).stripeCustomerId ?? null;
+          if (storedCustomerId && storedCustomerId !== customerId) {
+            console.warn(`[STRIPE WEBHOOK] Customer/user ownership mismatch for user ${userId} (stored ${storedCustomerId} ≠ event ${customerId}); ignored.`);
+            break;
+          }
+          await storage.updateUser(userId, {
             subscription_tier: tier as any,
             stripe_subscription_id: isActive ? subscription.id : undefined,
           });
-          console.log(`[STRIPE WEBHOOK] Subscription ${subscription.status} → tier ${tier} for user ${customer.metadata.userId}`);
+          console.log(`[STRIPE WEBHOOK] Subscription ${subscription.status} → tier ${tier} for user ${userId}`);
         }
         break;
       }

@@ -36,7 +36,9 @@
     "test:stripe": "tsx server/testStripeWebhook.ts",
     "test:ghl": "tsx server/integrations/testGoHighLevel.ts",
     "test:email": "tsx server/email/testEmailTemplates.ts",
-    "test:affiliate-repo": "tsx server/affiliate/testAffiliateRepo.ts"
+    "test:affiliate-repo": "tsx server/affiliate/testAffiliateRepo.ts",
+    "test:affiliate-service": "NODE_EXTRA_CA_CERTS=/root/.ccr/ca-bundle.crt tsx server/affiliate/testAffiliateService.ts",
+    "test:ledger": "NODE_EXTRA_CA_CERTS=/root/.ccr/ca-bundle.crt tsx server/stripe/testWebhookLedger.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",

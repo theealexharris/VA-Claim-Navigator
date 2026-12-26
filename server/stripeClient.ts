@@ -32,7 +32,12 @@ async function getCredentials() {
   };
 }
 
+// Test-only seam: inject a fake Stripe client for OFFLINE webhook tests (no network, no live keys).
+let _testClient: any = null;
+export function __setStripeClientForTests(client: any) { _testClient = client; }
+
 export async function getUncachableStripeClient() {
+  if (_testClient) return _testClient;
   const { secretKey } = await getCredentials();
 
   return new Stripe(secretKey);

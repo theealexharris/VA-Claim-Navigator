@@ -21,15 +21,22 @@ const check = async (n: string, fn: () => Promise<void> | void) => {
   catch (e: any) { process.exitCode = 1; console.error(`  ✗ ${n}\n    ${e?.message}`); }
 };
 
-function fakeStorage(opts: { failUpdate?: boolean } = {}) {
+function fakeStorage(opts: { failUpdate?: boolean; users?: Record<string, any> } = {}) {
   const calls = { updateUser: [] as any[], increments: [] as any[], allowed: 0 };
+  const users = opts.users || {};
   return {
     async updateUser(id: string, patch: any) { if (opts.failUpdate) throw new Error("db down"); calls.updateUser.push({ id, patch }); return { id }; },
+    async getUser(id: string) { return users[id]; },
     async incrementSupplementalAllowed(id: string, n: number) { calls.increments.push({ id, n }); calls.allowed += n; },
     async getSupplementalStatus(_id: string) { return { allowed: calls.allowed, used: 0, remaining: calls.allowed }; },
     _calls: calls,
   };
 }
+
+// Synthetic subscription event + a fake Stripe client whose customers.retrieve returns the given metadata.
+const subEvent = (id: string, type: string, customer: string, priceId: string, status = "active"): any => ({
+  id, type, data: { object: { id: "sub_" + id, customer, status, items: { data: [{ price: { id: priceId } }] } } },
+});
 
 const checkoutEvent = (id: string, metadata: Record<string, string>, amount = 9900, paid = true): any => ({
   id, type: "checkout.session.completed",
@@ -116,6 +123,47 @@ async function main() {
     assert.strictEqual(store._calls.updateUser[0].patch.subscription_tier, "pro");
   });
 
+  // (M7 #5) A checkout that is status==='complete' but payment_status!=='paid' must NOT grant.
+  await check("checkout complete-but-UNPAID grants nothing (explicit payment_status)", async () => {
+    const store = fakeStorage(); __setStorageForTests(store as any); __setWebhookLedgerForTests();
+    const evt = checkoutEvent("evt_complete_unpaid", { userId: "u1", tier: "pro" });
+    evt.data.object.payment_status = "unpaid";  // but status stays 'complete'
+    await WebhookHandlers.handleEvent(evt);
+    assert.strictEqual(store._calls.updateUser.length, 0, "no entitlement on complete-but-unpaid");
+    assert.strictEqual(store._calls.increments.length, 0);
+  });
+
+  // (M7 #6) Subscription events verify the association against the user's STORED Stripe customer id.
+  const { __setStripeClientForTests } = await import("../server/stripeClient");
+  const fakeStripe = (userId: string) => ({ customers: { retrieve: async (_id: string) => ({ deleted: false, metadata: { userId } }) } });
+  const PRO = (process.env.STRIPE_PRICE_ID_PRO || "price_pro_test"); process.env.STRIPE_PRICE_ID_PRO = PRO;
+
+  await check("subscription: stored customer id MISMATCH is ignored (ownership)", async () => {
+    __setWebhookLedgerForTests();
+    const store = fakeStorage({ users: { u1: { id: "u1", stripe_customer_id: "cus_REAL" } } });
+    __setStorageForTests(store as any); __setStripeClientForTests(fakeStripe("u1"));
+    await WebhookHandlers.handleEvent(subEvent("evt_mismatch", "customer.subscription.updated", "cus_SPOOF", PRO));
+    assert.strictEqual(store._calls.updateUser.length, 0, "mismatched customer id => no update");
+  });
+
+  await check("subscription: stored customer id MATCH proceeds", async () => {
+    __setWebhookLedgerForTests();
+    const store = fakeStorage({ users: { u1: { id: "u1", stripe_customer_id: "cus_REAL" } } });
+    __setStorageForTests(store as any); __setStripeClientForTests(fakeStripe("u1"));
+    await WebhookHandlers.handleEvent(subEvent("evt_match", "customer.subscription.updated", "cus_REAL", PRO));
+    assert.strictEqual(store._calls.updateUser.length, 1, "matching customer id => update applied");
+    assert.strictEqual(store._calls.updateUser[0].patch.subscription_tier, "pro");
+  });
+
+  await check("subscription: no stored customer id allows first association", async () => {
+    __setWebhookLedgerForTests();
+    const store = fakeStorage({ users: { u1: { id: "u1" } } });
+    __setStorageForTests(store as any); __setStripeClientForTests(fakeStripe("u1"));
+    await WebhookHandlers.handleEvent(subEvent("evt_first", "customer.subscription.updated", "cus_NEW", PRO));
+    assert.strictEqual(store._calls.updateUser.length, 1, "no stored id => first association allowed");
+  });
+
+  __setStripeClientForTests(null);
   __setStorageForTests(null);
   // Clean up the throwaway affiliate data dir.
   try { fs.rmSync(process.env.AFFILIATE_DATA_DIR!, { recursive: true, force: true }); } catch {}

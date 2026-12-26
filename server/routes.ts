@@ -11,6 +11,7 @@ import { getStorage } from "./storage-provider";
 import { isSupabaseBackend } from "./supabase/env";
 import { isRegistrationAllowed, registrationMode } from "./staging-access";
 import * as affiliateStore from "./affiliateStore";
+import { getAffiliateService } from "./affiliate/affiliateService";
 import { sendMail } from "./mailer";
 import { registerNarrativeRoutes } from "./documents/narrativeRoutes";
 import { registerRegulatoryRoutes } from "./regulatory/regulatoryRoutes";
@@ -2109,17 +2110,24 @@ export async function registerRoutes(
   const AFFILIATE_NOTIFY_EMAIL = "Admindesk@vaclaimnavigator.com";
 
   // Cookie-session auth middleware for affiliate portal routes.
-  const requireAffiliate = (req: any, res: any, next: any) => {
+  const requireAffiliate = async (req: any, res: any, next: any) => {
     const token = affiliateStore.parseCookie(req.headers.cookie, affiliateStore.AFFILIATE_COOKIE);
     const affiliateId = token ? affiliateStore.verifySession(token) : null;
-    const affiliate = affiliateId ? affiliateStore.getById(affiliateId) : undefined;
+    if (!affiliateId) return res.status(401).json({ message: "Not authenticated." });
+    let affiliate;
+    try {
+      affiliate = await getAffiliateService().getById(affiliateId);
+    } catch (err) {
+      // A durable-store read error must NOT masquerade as "not authenticated" (M7 #7).
+      return res.status(503).json({ message: "Affiliate service temporarily unavailable." });
+    }
     if (!affiliate) return res.status(401).json({ message: "Not authenticated." });
     req.affiliate = affiliate;
     next();
   };
 
   // Public: affiliate registration — creates the account, logs them in, returns their link.
-  app.post("/api/affiliates/register", affiliateLimiter, (req, res) => {
+  app.post("/api/affiliates/register", affiliateLimiter, async (req, res) => {
     const { email, firstName, lastName, password, phone, website, promoMethod } = req.body || {};
     if (!email || !firstName || !lastName || !password) {
       return res.status(400).json({ message: "firstName, lastName, email, and password are required." });
@@ -2131,7 +2139,7 @@ export async function registerRoutes(
       return res.status(400).json({ message: "Please provide a valid email address." });
     }
     try {
-      const affiliate = affiliateStore.createAffiliate({ email, firstName, lastName, password, phone, website, promoMethod });
+      const affiliate = await getAffiliateService().createAffiliate({ email, firstName, lastName, password, phone, website, promoMethod });
       const baseUrl = process.env.PUBLIC_APP_URL || "https://www.vaclaimnavigator.com";
       const affiliateLink = `${baseUrl}/?ref=${affiliate.code}`;
       const token = affiliateStore.signSession(affiliate.id);
@@ -2153,12 +2161,17 @@ export async function registerRoutes(
   });
 
   // Public: affiliate login — sets the session cookie.
-  app.post("/api/affiliates/login", affiliateLimiter, (req, res) => {
+  app.post("/api/affiliates/login", affiliateLimiter, async (req, res) => {
     const { email, password } = req.body || {};
     if (!email || !password) {
       return res.status(400).json({ message: "Email and password are required." });
     }
-    const affiliate = affiliateStore.verifyLogin(String(email), String(password));
+    let affiliate;
+    try {
+      affiliate = await getAffiliateService().verifyLogin(String(email), String(password));
+    } catch (err) {
+      return res.status(503).json({ message: "Affiliate service temporarily unavailable." });
+    }
     if (!affiliate) {
       return res.status(401).json({ message: "Invalid email or password." });
     }
@@ -2179,16 +2192,26 @@ export async function registerRoutes(
   });
 
   // Authenticated: performance stats
-  app.get("/api/affiliates/stats", requireAffiliate, (req: any, res) => {
-    return res.json(affiliateStore.statsFor(req.affiliate));
+  app.get("/api/affiliates/stats", requireAffiliate, async (req: any, res) => {
+    try {
+      return res.json(await getAffiliateService().statsFor(req.affiliate));
+    } catch (err) {
+      return res.status(503).json({ message: "Affiliate stats temporarily unavailable." });
+    }
   });
 
   // Public: record an affiliate link click and drop a 30-day attribution cookie.
   // Called by the app when a visitor lands with ?ref=CODE.
-  app.post("/api/affiliates/track", affiliateLimiter, (req, res) => {
+  app.post("/api/affiliates/track", affiliateLimiter, async (req, res) => {
     const code = String((req.body && req.body.ref) || req.query.ref || "").trim();
     if (!code) return res.status(400).json({ message: "ref is required." });
-    const matched = affiliateStore.recordClick(code);
+    let matched = false;
+    try {
+      matched = await getAffiliateService().recordClick(code);
+    } catch (err) {
+      // Click tracking is best-effort; a durable-store error should not break the visitor flow.
+      return res.json({ ok: true, tracked: false });
+    }
     if (matched) {
       const isProd = process.env.NODE_ENV === "production";
       const maxAge = 30 * 24 * 60 * 60; // 30 days
@@ -2206,8 +2229,12 @@ export async function registerRoutes(
   });
 
   // Authenticated: referral list (real conversions attributed to this affiliate)
-  app.get("/api/affiliates/referrals", requireAffiliate, (req: any, res) => {
-    return res.json(affiliateStore.referralsFor(req.affiliate.id));
+  app.get("/api/affiliates/referrals", requireAffiliate, async (req: any, res) => {
+    try {
+      return res.json(await getAffiliateService().referralsFor(req.affiliate.id));
+    } catch (err) {
+      return res.status(503).json({ message: "Affiliate referrals temporarily unavailable." });
+    }
   });
 
   // Authenticated: marketing assets (managed by admin; empty until assets are added)
@@ -2216,20 +2243,30 @@ export async function registerRoutes(
   });
 
   // Authenticated: update profile / password
-  app.patch("/api/affiliates/settings", requireAffiliate, affiliateLimiter, (req: any, res) => {
+  app.patch("/api/affiliates/settings", requireAffiliate, affiliateLimiter, async (req: any, res) => {
     const { firstName, lastName, email, currentPassword, newPassword, confirmPassword } = req.body || {};
     if (newPassword && newPassword !== confirmPassword) {
       return res.status(400).json({ message: "New passwords do not match." });
     }
-    const result = affiliateStore.updateAffiliate(req.affiliate.id, { firstName, lastName, email, currentPassword, newPassword });
+    let result;
+    try {
+      result = await getAffiliateService().updateAffiliate(req.affiliate.id, { firstName, lastName, email, currentPassword, newPassword });
+    } catch (err) {
+      return res.status(503).json({ message: "Affiliate service temporarily unavailable." });
+    }
     if (result.error) return res.status(400).json({ message: result.error });
     return res.json({ success: true, affiliate: affiliateStore.publicView(result.affiliate!) });
   });
 
   // Authenticated: update payout method
-  app.patch("/api/affiliates/payout-method", requireAffiliate, affiliateLimiter, (req: any, res) => {
+  app.patch("/api/affiliates/payout-method", requireAffiliate, affiliateLimiter, async (req: any, res) => {
     const { paypalEmail, bankAccount } = req.body || {};
-    const result = affiliateStore.updateAffiliate(req.affiliate.id, { paypalEmail, bankAccount });
+    let result;
+    try {
+      result = await getAffiliateService().updateAffiliate(req.affiliate.id, { paypalEmail, bankAccount });
+    } catch (err) {
+      return res.status(503).json({ message: "Affiliate service temporarily unavailable." });
+    }
     if (result.error) return res.status(400).json({ message: result.error });
     return res.json({ success: true });
   });

@@ -51,6 +51,7 @@ export interface ReferralRecord {
   status: "pending" | "subscribed" | "cancelled";
   joinedDate: string;
   monthlyEarn: number;                             // affiliate's commission on this referral
+  sourceEventId?: string;                          // Stripe event id — makes conversion idempotent
 }
 
 interface DB {
@@ -60,7 +61,12 @@ interface DB {
 }
 
 // Affiliate commission rate applied to each converted referral.
-const COMMISSION_RATE = 0.20;
+export const COMMISSION_RATE = 0.20;
+
+/** Commission (dollars) for a given paid amount — single source of truth for both backends (M7). */
+export function commissionFor(amountPaid: number): number {
+  return Math.round(Math.max(0, amountPaid) * COMMISSION_RATE * 100) / 100;
+}
 
 // ─── In-memory cache backed by JSON file ─────────────────────────────────────
 let db: DB = { affiliates: [], clicks: [], referrals: [] };
@@ -87,7 +93,7 @@ function load(): void {
   loaded = true;
 }
 
-function maskEmailLocal(email: string): string {
+export function maskEmailLocal(email: string): string {
   const [user, domain] = String(email || "").split("@");
   if (!domain) return "•••";
   const shown = user.slice(0, 2);
@@ -103,13 +109,13 @@ function persist(): void {
 }
 
 // ─── Password hashing (scrypt, Node built-in) ────────────────────────────────
-function hashPassword(password: string, salt?: string): { hash: string; salt: string } {
+export function hashPassword(password: string, salt?: string): { hash: string; salt: string } {
   const useSalt = salt || crypto.randomBytes(16).toString("hex");
   const hash = crypto.scryptSync(password, useSalt, 64).toString("hex");
   return { hash, salt: useSalt };
 }
 
-function verifyPassword(password: string, salt: string, expectedHash: string): boolean {
+export function verifyPassword(password: string, salt: string, expectedHash: string): boolean {
   const { hash } = hashPassword(password, salt);
   const a = Buffer.from(hash, "hex");
   const b = Buffer.from(expectedHash, "hex");
@@ -338,10 +344,15 @@ export function recordClick(code: string): boolean {
  * Record a converted referral (a paid subscription attributed to an affiliate code).
  * amountPaid is in dollars. Returns the created referral, or null if the code is unknown.
  */
-export function recordConversion(code: string, email: string, amountPaid: number): ReferralRecord | null {
+export function recordConversion(code: string, email: string, amountPaid: number, dedupeKey?: string): ReferralRecord | null {
   load();
   const affiliate = getByCode(code);
   if (!affiliate) return null;
+  // Idempotency (M7 #3): a retried/redelivered Stripe event must not double-credit commission.
+  if (dedupeKey) {
+    const existing = db.referrals.find((r) => r.sourceEventId === dedupeKey);
+    if (existing) return existing;
+  }
   const commission = Math.round(Math.max(0, amountPaid) * COMMISSION_RATE * 100) / 100;
   const referral: ReferralRecord = {
     id: randomUUID(),
@@ -351,6 +362,7 @@ export function recordConversion(code: string, email: string, amountPaid: number
     status: "subscribed",
     joinedDate: new Date().toISOString(),
     monthlyEarn: commission,
+    ...(dedupeKey ? { sourceEventId: dedupeKey } : {}),
   };
   db.referrals.push(referral);
   persist();
@@ -366,16 +378,15 @@ export function referralsFor(affiliateId: string): ReferralRecord[] {
 }
 
 // ─── Stats (computed from real clicks + referrals) ───────────────────────────
-export function statsFor(affiliate: Affiliate) {
-  load();
+/** Pure stats computation shared by the file and Supabase backends (M7). */
+export function computeStats(affiliate: Affiliate, clicks: ClickRecord[], referrals: ReferralRecord[]) {
   const code = affiliate.code.toUpperCase();
-  const totalClicks = db.clicks.filter((c) => c.code === code).length;
-  const referrals = db.referrals.filter((r) => r.affiliateId === affiliate.id);
-  const totalSignups = referrals.length;
-  const active = referrals.filter((r) => r.status === "subscribed");
+  const totalClicks = clicks.filter((c) => c.code === code).length;
+  const mine = referrals.filter((r) => r.affiliateId === affiliate.id);
+  const totalSignups = mine.length;
+  const active = mine.filter((r) => r.status === "subscribed");
   const activeSubscribers = active.length;
   const totalEarned = Math.round(active.reduce((s, r) => s + r.monthlyEarn, 0) * 100) / 100;
-
   const now = new Date();
   const thisMonthEarned = Math.round(
     active
@@ -385,16 +396,17 @@ export function statsFor(affiliate: Affiliate) {
       })
       .reduce((s, r) => s + r.monthlyEarn, 0) * 100,
   ) / 100;
-
   const conversionRate = totalClicks > 0 ? `${((totalSignups / totalClicks) * 100).toFixed(1)}%` : "0%";
+  return { totalClicks, totalSignups, activeSubscribers, totalEarned, pendingPayout: thisMonthEarned, thisMonthEarned, conversionRate };
+}
 
-  return {
-    totalClicks,
-    totalSignups,
-    activeSubscribers,
-    totalEarned,
-    pendingPayout: thisMonthEarned, // unpaid balance = current month's earnings until payout runs
-    thisMonthEarned,
-    conversionRate,
-  };
+export function statsFor(affiliate: Affiliate) {
+  load();
+  return computeStats(affiliate, db.clicks, db.referrals);
+}
+
+/** Administrative: all affiliate accounts (full records). */
+export function listAffiliates(): Affiliate[] {
+  load();
+  return [...db.affiliates];
 }

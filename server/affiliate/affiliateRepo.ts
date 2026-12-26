@@ -19,11 +19,15 @@ import type { Affiliate, ClickRecord, ReferralRecord } from "../affiliateStore";
 
 export interface AffiliateRepository {
   createAffiliate(a: Affiliate): Promise<void>;
+  updateAffiliate(a: Affiliate): Promise<void>;
   getByCode(code: string): Promise<Affiliate | null>;
   getByEmail(email: string): Promise<Affiliate | null>;
   getById(id: string): Promise<Affiliate | null>;
+  listAll(): Promise<Affiliate[]>;
   recordClick(c: ClickRecord): Promise<void>;
+  clicksFor(code: string): Promise<ClickRecord[]>;
   recordReferral(r: ReferralRecord): Promise<void>;
+  referralByEventId(eventId: string): Promise<ReferralRecord | null>;
   referralsFor(affiliateId: string): Promise<ReferralRecord[]>;
 }
 
@@ -47,17 +51,22 @@ export function rowToAffiliate(r: any): Affiliate {
 export function clickToRow(c: ClickRecord): Record<string, any> {
   return { code: c.code.toUpperCase(), clicked_at: c.at };
 }
+export function rowToClick(r: any): ClickRecord {
+  return { code: r.code, at: r.clicked_at };
+}
 export function referralToRow(r: ReferralRecord): Record<string, any> {
   return {
     id: r.id, affiliate_id: r.affiliateId, code: r.code.toUpperCase(),
     email_masked: r.email /* already masked by the caller */, status: r.status,
     joined_date: r.joinedDate, monthly_earn: r.monthlyEarn,
+    source_event_id: r.sourceEventId ?? null, // idempotency key (M7 #3)
   };
 }
 export function rowToReferral(r: any): ReferralRecord {
   return {
     id: r.id, affiliateId: r.affiliate_id, code: r.code, email: r.email_masked,
     status: r.status, joinedDate: r.joined_date, monthlyEarn: Number(r.monthly_earn ?? 0),
+    ...(r.source_event_id ? { sourceEventId: r.source_event_id } : {}),
   };
 }
 
@@ -65,13 +74,63 @@ export function rowToReferral(r: any): ReferralRecord {
  * Supabase-backed repository (uses the service-role admin client via an injected `from`). Prepared;
  * activate after the migration is applied and the cutover wiring is authorized.
  */
+/** Thrown on a repository READ/WRITE error so callers never mistake an error for "not found" / empty (M7 #7). */
+export class AffiliateRepositoryError extends Error {}
+
 export class SupabaseAffiliateRepository implements AffiliateRepository {
   constructor(private from: (table: string) => any) {}
-  async createAffiliate(a: Affiliate) { const { error } = await this.from("affiliates").insert(affiliateToRow(a)); if (error) throw new Error("affiliate insert failed"); }
-  async getByCode(code: string) { const { data } = await this.from("affiliates").select("*").eq("code", code.toUpperCase()).maybeSingle(); return data ? rowToAffiliate(data) : null; }
-  async getByEmail(email: string) { const { data } = await this.from("affiliates").select("*").eq("email", email.toLowerCase()).maybeSingle(); return data ? rowToAffiliate(data) : null; }
-  async getById(id: string) { const { data } = await this.from("affiliates").select("*").eq("id", id).maybeSingle(); return data ? rowToAffiliate(data) : null; }
-  async recordClick(c: ClickRecord) { await this.from("affiliate_clicks").insert(clickToRow(c)); }
-  async recordReferral(r: ReferralRecord) { const { error } = await this.from("affiliate_referrals").insert(referralToRow(r)); if (error) throw new Error("referral insert failed"); }
-  async referralsFor(affiliateId: string) { const { data } = await this.from("affiliate_referrals").select("*").eq("affiliate_id", affiliateId); return (data ?? []).map(rowToReferral); }
+
+  async createAffiliate(a: Affiliate) {
+    const { error } = await this.from("affiliates").insert(affiliateToRow(a));
+    if (error) throw new AffiliateRepositoryError("affiliate insert failed");
+  }
+  async updateAffiliate(a: Affiliate) {
+    const res = await this.from("affiliates").update(affiliateToRow(a)).eq("id", a.id).select("id").maybeSingle();
+    if (res.error) throw new AffiliateRepositoryError("affiliate update failed");
+    if (!res.data) throw new AffiliateRepositoryError("affiliate update matched no row");
+  }
+  async listAll() {
+    const { data, error } = await this.from("affiliates").select("*");
+    if (error) throw new AffiliateRepositoryError("affiliate list read failed");
+    return (data ?? []).map(rowToAffiliate);
+  }
+  async clicksFor(code: string) {
+    const { data, error } = await this.from("affiliate_clicks").select("*").eq("code", code.toUpperCase());
+    if (error) throw new AffiliateRepositoryError("click list read failed");
+    return (data ?? []).map(rowToClick);
+  }
+  async referralByEventId(eventId: string) {
+    const { data, error } = await this.from("affiliate_referrals").select("*").eq("source_event_id", eventId).maybeSingle();
+    if (error) throw new AffiliateRepositoryError("referral read (by event) failed");
+    return data ? rowToReferral(data) : null;
+  }
+  // Reads: a query ERROR is surfaced (throws); only a genuine absence of a row returns null.
+  async getByCode(code: string) {
+    const { data, error } = await this.from("affiliates").select("*").eq("code", code.toUpperCase()).maybeSingle();
+    if (error) throw new AffiliateRepositoryError("affiliate read (by code) failed");
+    return data ? rowToAffiliate(data) : null;
+  }
+  async getByEmail(email: string) {
+    const { data, error } = await this.from("affiliates").select("*").eq("email", email.toLowerCase()).maybeSingle();
+    if (error) throw new AffiliateRepositoryError("affiliate read (by email) failed");
+    return data ? rowToAffiliate(data) : null;
+  }
+  async getById(id: string) {
+    const { data, error } = await this.from("affiliates").select("*").eq("id", id).maybeSingle();
+    if (error) throw new AffiliateRepositoryError("affiliate read (by id) failed");
+    return data ? rowToAffiliate(data) : null;
+  }
+  async recordClick(c: ClickRecord) {
+    const { error } = await this.from("affiliate_clicks").insert(clickToRow(c));
+    if (error) throw new AffiliateRepositoryError("click insert failed");
+  }
+  async recordReferral(r: ReferralRecord) {
+    const { error } = await this.from("affiliate_referrals").insert(referralToRow(r));
+    if (error) throw new AffiliateRepositoryError("referral insert failed");
+  }
+  async referralsFor(affiliateId: string) {
+    const { data, error } = await this.from("affiliate_referrals").select("*").eq("affiliate_id", affiliateId);
+    if (error) throw new AffiliateRepositoryError("referral list read failed"); // never silently return []
+    return (data ?? []).map(rowToReferral);
+  }
 }
