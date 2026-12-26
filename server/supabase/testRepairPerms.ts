@@ -4,10 +4,17 @@
  * Uses the ACTUAL migrations/supabase/staging-permission-repair.sql. No DB. Run: npm run test:perms
  */
 import { readFileSync } from "fs";
-import { resolve } from "path";
+import { resolve, dirname, join } from "path";
 import { pathToFileURL } from "url";
+import { createRequire } from "module";
 import { spawnSync } from "child_process";
 import { extractGrantsBlock, isDirectInvocation } from "./repair-permissions";
+
+// Resolve the LOCAL tsx CLI entry so we can launch it with the current Node binary (process.execPath).
+// This is cross-platform: it avoids spawning "npx"/"npx.cmd" (which spawnSync cannot launch without a
+// shell on Windows, yielding a null status that would masquerade as a successful non-zero exit).
+const requireFrom = createRequire(import.meta.url);
+const tsxCliEntry = join(dirname(requireFrom.resolve("tsx/package.json")), "dist", "cli.mjs");
 
 let fail = 0;
 const ok = (n: string, c: boolean) => { console.log(`${c ? "PASS" : "FAIL"}  ${n}`); if (!c) fail++; };
@@ -55,15 +62,21 @@ ok("isDirectInvocation false when no entry path", isDirectInvocation("file:///a/
 
 // 6) End-to-end: the CLI entry actually INVOKES the runner (not a silent no-op). With the staging
 //    guard env absent, main() must run and fail-closed — proving execution reached the guard.
-const run = spawnSync("npx", ["tsx", "server/supabase/repair-permissions.ts"], {
+const run = spawnSync(process.execPath, [tsxCliEntry, "server/supabase/repair-permissions.ts"], {
   cwd: resolve("."),
   env: { ...process.env, MIGRATION_ENV: "", ALLOW_STAGING_MIGRATION: "", DATABASE_URL: "", NODE_EXTRA_CA_CERTS: process.env.NODE_EXTRA_CA_CERTS || "" },
   encoding: "utf8",
   timeout: 60000,
 });
 const out = `${run.stdout || ""}${run.stderr || ""}`;
-ok("CLI entry executes the runner (non-zero exit, not a silent no-op)", run.status !== 0);
-ok("CLI reached the fail-closed staging guard (proves main() ran)", /FAIL-CLOSED|Refusing to run/i.test(out));
+// A spawn LAUNCH failure (ENOENT, etc.) sets run.error; a timeout sets run.signal and a null status.
+// Either case means the runner did NOT execute and must NOT be counted as success.
+const launched = !run.error && run.signal == null && typeof run.status === "number";
+if (run.error) console.log(`      (spawn error: ${(run.error as any).code || run.error.message})`);
+if (run.signal) console.log(`      (terminated by signal: ${run.signal})`);
+ok("subprocess launched without spawn error or timeout", launched);
+ok("CLI entry executes the runner (launched AND non-zero exit, not a silent no-op)", launched && run.status !== 0);
+ok("CLI reached the fail-closed staging guard (proves main() ran)", launched && /FAIL-CLOSED|Refusing to run/i.test(out));
 
 console.log(fail === 0 ? "\nALL PASS" : `\n${fail} FAILURE(S)`);
 process.exit(fail === 0 ? 0 : 1);
