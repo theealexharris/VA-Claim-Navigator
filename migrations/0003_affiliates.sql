@@ -42,11 +42,21 @@ create table if not exists public.affiliate_referrals (
   affiliate_id  varchar not null references public.affiliates(id) on delete cascade,
   code          text not null,
   email_masked  text not null,                    -- store ONLY the masked form (privacy)
-  status        text not null default 'subscribed' check (status in ('pending','subscribed','cancelled')),
-  joined_date   timestamptz not null default now(),
-  monthly_earn  numeric(12,2) not null default 0  -- affiliate commission on this referral
+  status          text not null default 'subscribed' check (status in ('pending','subscribed','cancelled')),
+  joined_date     timestamptz not null default now(),
+  monthly_earn    numeric(12,2) not null default 0, -- affiliate commission on this referral
+  source_event_id text unique                       -- Stripe event id; enforces conversion idempotency (M7 #3)
 );
 create index if not exists affiliate_referrals_affiliate_idx on public.affiliate_referrals (affiliate_id);
+
+-- Idempotent add for an already-created table (safe to re-run).
+alter table public.affiliate_referrals
+  add column if not exists source_event_id text;
+do $$ begin
+  if not exists (select 1 from pg_constraint where conname = 'affiliate_referrals_source_event_id_key') then
+    alter table public.affiliate_referrals add constraint affiliate_referrals_source_event_id_key unique (source_event_id);
+  end if;
+end $$;
 
 -- Service-role only; not exposed to the Data API (affiliate program is server-managed).
 alter table public.affiliates          enable row level security;

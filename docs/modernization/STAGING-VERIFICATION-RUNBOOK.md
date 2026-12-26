@@ -1,73 +1,150 @@
-# VA Claim Navigator — Consolidated Staging Verification Runbook (M6 Part 6)
+# VA Claim Navigator — Owner-Run Staging Verification Runbook (M7 Part 6)
 
-**Purpose:** a single, ordered procedure to verify the `claude/vcn-modernization-1797979802` build on
-the EXISTING Supabase + Render staging, without repeating earlier setup. Synthetic records and mocked
-external integrations only. **Nothing here is executed by development** — it is the owner-run plan.
+**Platform:** Windows PowerShell on the owner's machine
+(`C:\Users\Alex Harris\VA-Claim-Navigator-staging-local`).
+**Each step is ONE executable block. Run them in order; do not continue past a failing step.**
+Synthetic records and mocked integrations only. **Do not perform these operations until you authorize
+staging verification** — this document is the plan.
 
-> Prerequisites (from earlier milestones): Supabase staging project ref `rtjzjlpbrvzfnnhbqyej`; Render
-> service `va-claim-navigator-staging` (suspended); staging URL
-> `https://va-claim-navigator-staging.onrender.com`. Secrets are referenced BY NAME only — never echo
-> values. Keep `BACKEND_PROVIDER=supabase` for staging.
+> Conventions: PowerShell sets a session variable with `$env:NAME = "value"` (NOT `NAME=value npm ...`,
+> which is Unix-only). Secrets are referenced by NAME; never type real secret values into the console or
+> echo them. `BACKEND_PROVIDER` stays `supabase` for staging. Project ref: `rtjzjlpbrvzfnnhbqyej`.
 
-## 0. Preconditions (no secrets printed)
-- [ ] Confirm you are on `claude/vcn-modernization-1797979802` at the M6 checkpoint commit.
-- [ ] Confirm the staging env has (names only): `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY`,
-      `STAGING_SUPABASE_PROJECT_REF`, `STAGING_DB_HOST_ALLOWLIST`, `SEED_USER_PASSWORD`,
-      `BACKEND_PROVIDER=supabase`. Verify with `node -e "console.log(Object.keys(process.env).filter(k=>/SUPABASE|DATABASE|STAGING|BACKEND/.test(k)))"` (prints names only).
+---
 
-## 1. Restore the Supabase staging project (if paused)
-- [ ] In the Supabase dashboard, resume project `rtjzjlpbrvzfnnhbqyej` if paused. No schema change yet.
+### Step 1 — Refresh the development checkout (fast-forward only)
+```powershell
+cd "C:\Users\Alex Harris\VA-Claim-Navigator-staging-local"
+git fetch origin
+git checkout claude/vcn-modernization-1797979802
+git pull --ff-only origin claude/vcn-modernization-1797979802
+```
 
-## 2. Back up staging data + private storage BEFORE anything
-- [ ] `pg_dump` the staging DB (session pooler, port 5432) to a dated file kept off-repo.
-- [ ] Export the private uploads bucket objects (Supabase Storage) to a dated backup location.
-- [ ] Record row counts per table for a post-restart comparison (Step 8).
+### Step 2 — Verify the branch and approved commit
+```powershell
+git rev-parse --abbrev-ref HEAD      # expect: claude/vcn-modernization-1797979802
+git log -1 --oneline                 # expect: the M7 checkpoint commit you approved
+```
 
-## 3. Verify credentials/config without exposing secrets
-- [ ] `npm run test:guards` — confirms the staging-target guard accepts the configured identity.
-- [ ] Confirm `SUPABASE_URL` host === `<ref>.supabase.co` and `DATABASE_URL` user === `postgres.<ref>`
-      (the guard checks this; it prints reasons, not values).
+### Step 3 — Restore the Supabase staging project if paused
+```powershell
+# In a browser: open the Supabase dashboard for project rtjzjlpbrvzfnnhbqyej and click Resume if paused.
+# Then confirm the API host answers (no secrets printed):
+curl.exe -s -o NUL -w "%{http_code}`n" "https://rtjzjlpbrvzfnnhbqyej.supabase.co/auth/v1/health"
+```
 
-## 4. Review + approve pending NON-DESTRUCTIVE migrations (owner approval required)
-Prepared, NOT yet applied (additive only; no existing table altered):
-- [ ] `migrations/0002_stripe_webhook_events.sql` — durable webhook idempotency ledger (service-role only).
-- [ ] `migrations/0003_affiliates.sql` — durable affiliate accounts/clicks/referrals (service-role only).
-Review each for additive-only safety, then apply to **staging only** via the session pooler. Do NOT
-apply to production. (These add new tables; they do not modify or drop existing data.)
+### Step 4 — Verify credentials securely (names only, never values)
+```powershell
+# Load your staging secrets into the session WITHOUT printing them (use your own secret source):
+#   $env:DATABASE_URL = (read from your password manager)
+#   $env:SUPABASE_URL = "https://rtjzjlpbrvzfnnhbqyej.supabase.co"
+#   $env:SUPABASE_SECRET_KEY = (read from your password manager)
+#   $env:STAGING_SUPABASE_PROJECT_REF = "rtjzjlpbrvzfnnhbqyej"
+#   $env:BACKEND_PROVIDER = "supabase"
+# Confirm presence by NAME only (prints names, never values):
+Get-ChildItem Env: | Where-Object { $_.Name -match 'SUPABASE|DATABASE|STAGING|BACKEND' } | Select-Object -ExpandProperty Name
+npm run test:guards     # staging-identity guard validates the configured target
+```
 
-## 5. Deploy the approved commit to the EXISTING protected staging Render service
-- [ ] Resume `va-claim-navigator-staging` and deploy the approved commit. Do not create new services or
-      touch production. Keep staging access lock in place.
+### Step 5 — Create ENCRYPTED backups (database, auth records, private storage)
+```powershell
+$stamp = Get-Date -Format "yyyyMMdd-HHmmss"
+$backupDir = "C:\Users\Alex Harris\vcn-staging-backups\$stamp"; New-Item -ItemType Directory -Force -Path $backupDir | Out-Null
+# 5a. Database dump (session pooler, port 5432). Enter the DB password when prompted.
+pg_dump "$env:DATABASE_URL" -Fc -f "$backupDir\staging-db.dump"
+# 5b. Auth records are part of the DB dump (Supabase auth schema). For a separate auth export, use the dashboard's user export.
+# 5c. Private storage objects (synthetic): download the bucket into "$backupDir\storage", then encrypt everything with 7-Zip + a strong passphrase.
+& "C:\Program Files\7-Zip\7z.exe" a -p -mhe=on "$backupDir\staging-backup.7z" "$backupDir\staging-db.dump" "$backupDir\storage"
+Write-Host "Encrypted backup at $backupDir\staging-backup.7z"
+```
 
-## 6. Run the full test matrix
-Offline (no external calls):
-- [ ] `npm run test:guards test:rls test:atomic test:providers test:perms test:analytics test:mapping
-      test:adapter test:ai test:ai-content test:docengine test:stripe test:ghl test:email
-      test:affiliate-repo test:phase2` ; `npx tsx server/regulatory/verifyDataset.ts` ; `npm run build`.
-Live (synthetic accounts only, against the resumed staging URL):
-- [ ] `BASE_URL=<staging> SUPABASE_URL=... SUPABASE_SECRET_KEY=... SEED_USER_PASSWORD=...
-      STAGING_SUPABASE_PROJECT_REF=... npm run test:crud` (guarded; refuses non-staging).
-- [ ] `npm run test:isolation` and `npm run test:docs` (live customer-isolation + document isolation).
-- [ ] Set `REQUIRE_LIVE_VERIFICATION=true` to force a hard failure if live config is missing.
+### Step 6 — Verify the backup + restore capability (disposable DB)
+```powershell
+# Restore into a throwaway local database to prove the backup is good (requires a local Postgres).
+createdb vcn_restore_test
+pg_restore --no-owner --dbname "postgresql://postgres:postgres@localhost:5432/vcn_restore_test" "$backupDir\staging-db.dump"
+# Optionally point the migration-guards regression at it:
+$env:PGTEST_URL = "postgresql://postgres:postgres@localhost:5432/vcn_restore_test"
+npm run test:migration-guards
+dropdb vcn_restore_test; Remove-Item Env:\PGTEST_URL
+```
 
-## 7. Verify core flows (synthetic data)
-- [ ] Upload a synthetic record → analysis returns a status (complete/partial/unsuccessful/unsupported),
-      never presents failed OCR as complete; citations verified against source.
-- [ ] Document generation (DOCX/PDF) produces valid files with a correct Master Evidence Index.
-- [ ] Storage persistence: uploaded object is owner-namespaced; cross-user download is denied.
-- [ ] Customer isolation: user B cannot read/update/delete user A's rows or files.
+### Step 7 — Apply approved additive migrations (ONLY after explicit authorization)
+```powershell
+# Dry-run first (no DB writes):
+npm run migrate:dry
+# Apply to STAGING only, with all guards. Provide the staging DB URL/password via your secret source.
+$env:MIGRATION_CONFIRM = "APPLY_STAGING"
+npx tsx server/migrations/runMigrations.ts --apply
+Remove-Item Env:\MIGRATION_CONFIRM
+# Rollback (only to undo a failed staging apply, before real data is present):
+#   npx tsx server/migrations/runMigrations.ts --rollback  (with the same guards set)
+```
 
-## 8. Verify data survives an application restart
-- [ ] Restart the Render service. Re-check the row counts from Step 2 and confirm synthetic records,
-      entitlements, and (if migrations applied) affiliate rows persist. Confirm the webhook ledger row
-      for a replayed synthetic event prevents a double grant across the restart.
+### Step 8 — Enable durable persistence in staging
+```powershell
+# With BACKEND_PROVIDER=supabase and the migrations applied, the webhook ledger and affiliate service
+# select the DURABLE Supabase path automatically and refuse to fall back to memory/file. Confirm config:
+"$env:BACKEND_PROVIDER"   # expect: supabase
+```
 
-## 9. Record results + remaining production blockers
-- [ ] Record pass/fail per step. Known production blockers to carry forward:
-      (a) InsForge SDK transitive `zod@0.7.0` HIGH advisory — resolved only by completing InsForge
-      removal; (b) durable webhook ledger + affiliate persistence require the Step-4 migrations to be
-      applied and the cutover wiring enabled; (c) shared (cross-instance) AI usage accounting is still
-      per-process. Do NOT claim HIPAA/production-security readiness from automated tests alone.
+### Step 9 — Resume and manually deploy the protected Render staging service
+```powershell
+# In a browser: open the Render dashboard, resume "va-claim-navigator-staging", and trigger a MANUAL
+# deploy of the approved commit. Keep the staging access lock in place. Then confirm it answers:
+curl.exe -s -o NUL -w "%{http_code}`n" "https://va-claim-navigator-staging.onrender.com/api/health"
+```
 
-**Restrictions during this runbook:** synthetic records only; mock external integrations; no live
-Stripe/GHL/email; no production changes; no destructive migrations.
+### Step 10 — Confirm integrations disabled + AI in mock mode
+```powershell
+# Expect analytics/CRM/email OFF and AI mock. Verify the staging env has no live-integration flags set:
+Get-ChildItem Env: | Where-Object { $_.Name -match 'GHL_ENABLED|SMTP|ANALYTICS|AI_PROVIDER' } | Format-Table Name,Value
+# AI_PROVIDER should be "mock" (or unset -> mock). GHL_ENABLED should be unset/false. SMTP unset.
+```
+
+### Step 11 — Execute the full offline + live verification suites
+```powershell
+# Offline (no external calls):
+npm run test:guards; npm run test:rls; npm run test:atomic; npm run test:providers; npm run test:perms
+npm run test:analytics; npm run test:mapping; npm run test:adapter; npm run test:ai; npm run test:ai-content
+npm run test:docengine; npm run test:stripe; npm run test:ghl; npm run test:email
+npm run test:affiliate-repo; npm run test:affiliate-service; npm run test:ledger
+npm run test:migration-guards; npm run test:rehearsal; npm run test:phase2
+npx tsx server/regulatory/verifyDataset.ts
+npm run build
+# Live (synthetic accounts only, against the resumed staging URL):
+$env:BASE_URL = "https://va-claim-navigator-staging.onrender.com"
+$env:REQUIRE_LIVE_VERIFICATION = "true"
+npm run test:crud        # guarded: refuses any non-staging target
+npm run test:isolation
+npm run test:docs
+Remove-Item Env:\REQUIRE_LIVE_VERIFICATION
+```
+
+### Step 12 — Verify browser-based customer workflows (synthetic)
+```powershell
+# In a browser against the staging URL, with a synthetic account:
+#   - upload a synthetic record -> analysis returns a status (never failed-OCR-as-complete); citations check
+#   - generate a document (DOCX/PDF) -> valid file + correct Master Evidence Index
+#   - confirm cross-user download is denied (user B cannot fetch user A's object)
+Write-Host "Record browser workflow pass/fail in your notes."
+```
+
+### Step 13 — Verify affiliate accounts, payment events, entitlements survive a restart
+```powershell
+# Note current counts, restart the Render service, then re-check.
+psql "$env:DATABASE_URL" -c "select (select count(*) from affiliates) as affiliates, (select count(*) from affiliate_referrals) as referrals, (select count(*) from stripe_webhook_events) as webhook_events;"
+# ... restart va-claim-navigator-staging in Render ...
+psql "$env:DATABASE_URL" -c "select (select count(*) from affiliates) as affiliates, (select count(*) from affiliate_referrals) as referrals, (select count(*) from stripe_webhook_events) as webhook_events;"
+# Counts must match; replaying a synthetic webhook event must NOT double-grant (ledger idempotency).
+```
+
+### Step 14 — Record failures, corrections, and outstanding blockers
+```powershell
+Add-Content "C:\Users\Alex Harris\vcn-staging-backups\$stamp\verification-notes.md" "Staging verification $stamp: <pass/fail per step, corrections, blockers>"
+```
+
+**Outstanding production blockers to carry forward:** (a) InsForge SDK `zod@0.7.0` HIGH — resolved by the
+Supabase-only path / InsForge removal; (b) real `SourceStore`/`DestStore` adapters for the migration
+engine; (c) shared cross-instance AI usage accounting is still per-process. **Do not claim
+HIPAA/production-security readiness from automated tests alone.**

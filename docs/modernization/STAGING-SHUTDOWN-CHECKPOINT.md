@@ -194,6 +194,21 @@ suites PENDING. See `PHASE-II-MILESTONE-6-REPORT.md`.
 **Prepared migrations (require separate authorization, staging-first):** `migrations/0002_*`,
 `migrations/0003_*` — additive, service-role-only; not applied.
 
+## Milestone 7 (2026-12-26) — Final persistence integration + migration rehearsal (prep)
+Wired the durable webhook ledger and a new provider-neutral AffiliateService into the active backend:
+Supabase mode uses durable storage and REFUSES to fall back to memory/file. Webhook now has lease-based
+recovery of interrupted events, idempotent conversions keyed by Stripe event id, explicit payment_status
+validation, subscription ownership checked against the stored Stripe customer id, and ledger DB errors
+treated as retryable (never "duplicate"); repo read errors surface (never masquerade as missing/empty).
+All affiliate functions flow through the service; file backend preserves existing records/hashes/codes.
+Migrations 0002/0003 extended (claimed_at, source_event_id) + rollback *.down.sql added; a guarded,
+dry-run-by-default migration runner validates additive-only/transactional/staging-identity/service-role.
+Added a synthetic migration rehearsal engine (dry-run, FK + checksum verification, incremental, resume,
+redacted reconciliation, safe rollback). Production data preservation + InsForge-removal plan documented;
+staging runbook rewritten as 14 PowerShell steps. Offline gate all PASS (tsc 0; build OK); live suites
+PENDING. Migrations NOT applied; no prod/Render/integration changes. See PHASE-II-MILESTONE-7-REPORT.md
+and PRODUCTION-DATA-MIGRATION-PLAN.md.
+
 ## Safety invariants (unchanged)
 Pricing/Stripe/billing/checkout/GoHighLevel untouched and inactive; all IP preserved; no customer
 or production data imported; no additional paid resources.

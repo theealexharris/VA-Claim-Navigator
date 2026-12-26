@@ -14,9 +14,14 @@ create table if not exists public.stripe_webhook_events (
   event_id      text primary key,                 -- Stripe event id (evt_...)
   event_type    text not null,
   status        text not null default 'processing' check (status in ('processing','done')),
+  claimed_at    timestamptz not null default now(),-- lease timestamp; a stale 'processing' row is re-claimable (M7 #3)
   received_at   timestamptz not null default now(),
   processed_at  timestamptz
 );
+
+-- Idempotent add for an already-created table (safe to re-run).
+alter table public.stripe_webhook_events
+  add column if not exists claimed_at timestamptz not null default now();
 
 create index if not exists stripe_webhook_events_received_at_idx
   on public.stripe_webhook_events (received_at);
