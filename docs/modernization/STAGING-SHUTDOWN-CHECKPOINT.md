@@ -228,6 +228,74 @@ staging runbook rewritten as 14 PowerShell steps. Offline gate all PASS (tsc 0; 
 PENDING. Migrations NOT applied; no prod/Render/integration changes. See PHASE-II-MILESTONE-7-REPORT.md
 and PRODUCTION-DATA-MIGRATION-PLAN.md.
 
+## 🛑 OFFICIAL DEVELOPMENT PAUSE (owner directive, 2026-12-25)
+
+**Development is officially PAUSED.** No software development, coding, refactoring, debugging, feature
+work, deployments, database migrations, integration activations, or infrastructure changes until the
+owner (Alexander M. Harris, Pinnacle AI Consulting) explicitly authorizes resumption. This section is
+documentation only; no source code, dependencies, schemas, env vars, or infrastructure were changed.
+
+**Commit references (per directive):** owner-cited checkpoint `53bccda` (InsForge preservation directive);
+last owner-tested application commit `b30f226`. **Actual current branch HEAD at this writing: `d0aa3eb`**
+(owner-requested UI feature removals from `app_removals.docx` — Primary MOS/AFSC field, Deployments &
+Locations, the Medical History & Conditions step, and the Personal Narrative feature; client-only,
+offline gate + build passed). Branch: `claude/vcn-modernization-1797979802`.
+
+### Owner-reported status — these are OWNER-REPORTED results, NOT independently verified here
+COMPLETED (as reported by the owner):
+- Modernization Milestones 1–7.
+- Windows PowerShell compatibility corrections.
+- Full offline regression test gate.
+- Supabase additive staging migrations 0002 and 0003.
+- Staging database permission and RLS verification.
+- Render staging deployment.
+- External security verification: 200 / 401 / 401 / 401.
+- InsForge preservation directive committed at `53bccda`.
+- Replacement staging secret key created and configured.
+- Replacement secret key read-only verification: HTTP 200.
+- Render staging health verification: HTTP 200.
+- Secure local credential loading via clipboard functions.
+
+PENDING / UNVERIFIED (not confirmed; do NOT treat as passed):
+- Owner confirmation that BOTH exposed staging secret keys have been revoked.
+- Owner confirmation of Render staging suspension.
+- Synthetic account authentication correction.
+- Latest authenticated customer-isolation testing — **NOT passed.** The latest attempt reached Supabase
+  auth but returned "Invalid login credentials" for the first synthetic account.
+- Latest live document-isolation testing.
+- Live CRUD testing.
+- Functional application verification.
+- Restart and persistence testing.
+- Production backup and restore verification.
+- Paid Supabase upgrade.
+- Production data migration and cutover.
+- Final dependency remediation.
+- Separate authorization for InsForge retirement.
+
+### Security & financial restrictions in force
+No secrets/passwords/tokens/API keys in docs/commits/reports/responses; no resetting synthetic account
+passwords without authorization; no database repair/reseed/migration commands; no activation of paid AI
+providers, CRM, payment, or email integrations; no subscription upgrades or added expense; no merge of
+this branch into `main`; no InsForge removal; no production infrastructure changes. InsForge + full
+dual-backend compatibility retained.
+
+### Resume instructions (resume ONLY on explicit owner authorization)
+1. **Recover state without repeating work:** `git fetch origin claude/vcn-modernization-1797979802`
+   then `git reset --hard origin/claude/vcn-modernization-1797979802` (current HEAD `d0aa3eb`). If
+   `node_modules` is absent: `npm install`. Milestones 1–7 are complete — do not redo them.
+2. **Do NOT rotate credentials or recreate resources** unless a specific security need requires it; the
+   replacement staging secret key is already created/configured per the owner report.
+3. **Confirm staging credential security first:** verify (with the owner) that both previously-exposed
+   staging secret keys are revoked before any live testing.
+4. **Restore staging services only when authorized** (Render resume + Supabase project), per the
+   PowerShell runbook (`STAGING-VERIFICATION-RUNBOOK.md`).
+5. **Resolve synthetic-account authentication** (the "Invalid login credentials" failure) before
+   re-running live customer- and document-isolation tests; do not mark isolation passed until it does.
+6. **Complete remaining authenticated staging tests** (isolation, document isolation, CRUD, functional,
+   restart/persistence) with synthetic data and mock AI.
+7. **Review production migration readiness**; await SEPARATE owner approval for any paid upgrade,
+   production migration, deployment, or InsForge retirement.
+
 ## Safety invariants (unchanged)
 Pricing/Stripe/billing/checkout/GoHighLevel untouched and inactive; all IP preserved; no customer
 or production data imported; no additional paid resources.
