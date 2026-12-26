@@ -101,6 +101,8 @@ live suites (crud/isolation/docs) ........................ PENDING (guarded; sta
 5. Dev-only `esbuild`/`drizzle-kit` advisories (no non-breaking fix).
 
 ## New Checkpoint Commit
-`<filled on commit>` — branch `claude/vcn-modernization-1797979802`.
+- Part 1: `4386f09`
+- Parts 2–6 + report: `e8f1a07` (latest)
+- Branch `claude/vcn-modernization-1797979802`.
 
 **Stop point:** Awaiting authorization before Staging Verification / Milestone 8.
