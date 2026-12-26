@@ -280,20 +280,13 @@ export default function ClaimBuilder() {
           variant: "destructive",
         });
         setLocation("/dashboard/profile");
-      } else if (!progress.canAccessMedicalConditions) {
+      } else {
         toast({
           title: "Complete Service History First",
-          description: "Please complete all previous steps before accessing Claim Builder.",
+          description: "Please complete your service history before accessing Claim Builder.",
           variant: "destructive",
         });
         setLocation("/dashboard/service-history");
-      } else {
-        toast({
-          title: "Complete Medical Conditions First",
-          description: "Please save your medical conditions before accessing Claim Builder.",
-          variant: "destructive",
-        });
-        setLocation("/dashboard/medical-history");
       }
     }
   }, []);

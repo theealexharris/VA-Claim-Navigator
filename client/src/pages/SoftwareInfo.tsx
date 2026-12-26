@@ -1,6 +1,4 @@
 import { MarketingShell, PageHero, Section, FeatureGrid, Disclosure } from "@/components/marketing/MarketingShell";
-import { Link } from "wouter";
-import { Button } from "@/components/ui/button";
 import { Check } from "lucide-react";
 
 /* Self-service software information page (Phase A item 11).
@@ -14,7 +12,7 @@ export default function SoftwareInfo() {
         title="VA Claim Navigator"
         accent="Software"
         subtitle="A guided, self-service tool that helps you turn your own answers into a structured personal narrative and an organized document index — your information, under your control."
-        ctas={[{ label: "See a Demo", href: "/education", }, { label: "Create Your Narrative", href: "/dashboard/narrative", variant: "ghost" }]}
+        ctas={[{ label: "See a Demo", href: "/education", }]}
       />
 
       <Section title="What the software does" subtitle="You answer guided questions; the software helps you organize and format — it does not make legal or medical determinations.">
@@ -43,7 +41,6 @@ export default function SoftwareInfo() {
         </ul>
         <div className="text-center mt-8">
           <p className="text-sm text-muted-foreground mb-4">Pricing and purchase are handled separately. This page is informational only.</p>
-          <Link href="/dashboard/narrative"><Button className="bg-secondary text-secondary-foreground hover:bg-secondary/90">Open the Narrative Builder</Button></Link>
         </div>
       </Section>
 

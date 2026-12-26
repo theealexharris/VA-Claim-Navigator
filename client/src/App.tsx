@@ -15,7 +15,6 @@ import Dashboard from "@/pages/Dashboard";
 import ClaimBuilder from "@/pages/ClaimBuilder";
 import Profile from "@/pages/Profile";
 import ServiceHistory from "@/pages/ServiceHistory";
-import MedicalHistory from "@/pages/MedicalHistory";
 import LayStatement from "@/pages/LayStatement";
 import BuddyStatement from "@/pages/BuddyStatement";
 import Evidence from "@/pages/Evidence";
@@ -30,7 +29,6 @@ import FunnelContacts from "@/pages/FunnelContacts";
 import Notifications from "@/pages/Notifications";
 import ConsultationBooking from "@/pages/ConsultationBooking";
 import BookingCalendar from "@/pages/BookingCalendar";
-import NarrativeBuilder from "@/pages/NarrativeBuilder";
 import RegulatoryLibrary from "@/pages/RegulatoryLibrary";
 import EducationCenter from "@/pages/EducationCenter";
 import SoftwareInfo from "@/pages/SoftwareInfo";
@@ -104,11 +102,6 @@ function Router() {
           <ServiceHistory />
         </ProtectedRoute>
       </Route>
-      <Route path="/dashboard/medical-history">
-        <ProtectedRoute>
-          <MedicalHistory />
-        </ProtectedRoute>
-      </Route>
       <Route path="/dashboard/claim-builder">
         <ProtectedRoute>
           <ClaimBuilder />
@@ -142,11 +135,6 @@ function Router() {
       <Route path="/dashboard/calendar">
         <ProtectedRoute>
           <BookingCalendar />
-        </ProtectedRoute>
-      </Route>
-      <Route path="/dashboard/narrative">
-        <ProtectedRoute>
-          <NarrativeBuilder />
         </ProtectedRoute>
       </Route>
       <Route path="/dashboard/regulatory">

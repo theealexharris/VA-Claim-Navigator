@@ -412,8 +412,7 @@ export default function ServiceHistory() {
     }
     
     const hasErrors = Object.values(dateErrors).some(error => error);
-    const hasDeploymentErrors = Object.keys(deploymentDateErrors).length > 0;
-    if (hasErrors || hasDeploymentErrors) {
+    if (hasErrors) {
       setShowDateErrorDialog(true);
       return;
     }
@@ -468,9 +467,9 @@ export default function ServiceHistory() {
       window.dispatchEvent(new Event('workflowProgressUpdate'));
       toast({
         title: "Service Details Saved",
-        description: "Your service history has been saved to your account. Proceeding to Medical Conditions.",
+        description: "Your service history has been saved to your account. Proceeding to Claim Builder.",
       });
-      setLocation("/dashboard/medical-history");
+      setLocation("/dashboard/claim-builder");
     } catch (error: any) {
       const errMsg = error?.message || "Unknown error";
       console.error("Failed to save service history:", errMsg, error);
@@ -594,84 +593,6 @@ export default function ServiceHistory() {
                 </div>
               </div>
 
-              <div className="space-y-2">
-                <Label className="text-base">Primary MOS / Rating / AFSC</Label>
-                <Input 
-                  value={period.mos}
-                  onChange={(e) => updateServicePeriod(period.id, "mos", e.target.value)}
-                  placeholder="e.g., 11B - Infantryman"
-                  className={`text-base ${period.mos ? "font-bold" : ""}`}
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label className="text-base">Deployments & Locations</Label>
-                <div className="border rounded-md p-4 space-y-4">
-                  {period.deployments.map((deployment) => (
-                    <div key={deployment.id} className="space-y-2">
-                      <div className="flex items-center gap-4">
-                        <Input 
-                          value={deployment.location}
-                          onChange={(e) => updateDeployment(period.id, deployment.id, "location", e.target.value)}
-                          placeholder="Location (e.g., Afghanistan)"
-                          className={`flex-1 ${deployment.location ? "font-bold" : ""}`}
-                          data-testid={`input-deployment-location-${deployment.id}`}
-                        />
-                        <div className="flex flex-col">
-                          <Label className="text-xs text-muted-foreground mb-1">From (MM/YYYY)</Label>
-                          <Input 
-                            type="text"
-                            value={deployment.startDate}
-                            onChange={(e) => updateDeployment(period.id, deployment.id, "startDate", e.target.value)}
-                            placeholder="01/1990"
-                            maxLength={7}
-                            className={`w-28 text-center ${deployment.startDate ? "font-bold" : ""} ${deploymentDateErrors[`${deployment.id}-start`] ? "border-2 border-red-500" : ""}`}
-                            data-testid={`input-deployment-start-${deployment.id}`}
-                          />
-                          {deploymentDateErrors[`${deployment.id}-start`] && (
-                            <span className="text-xs text-red-500 mt-1">{deploymentDateErrors[`${deployment.id}-start`]}</span>
-                          )}
-                        </div>
-                        <span className="text-muted-foreground mt-6">to</span>
-                        <div className="flex flex-col">
-                          <Label className="text-xs text-muted-foreground mb-1">To (MM/YYYY)</Label>
-                          <Input 
-                            type="text"
-                            value={deployment.endDate}
-                            onChange={(e) => updateDeployment(period.id, deployment.id, "endDate", e.target.value)}
-                            placeholder="12/2024"
-                            maxLength={7}
-                            className={`w-28 text-center ${deployment.endDate ? "font-bold" : ""} ${deploymentDateErrors[`${deployment.id}-end`] ? "border-2 border-red-500" : ""}`}
-                            data-testid={`input-deployment-end-${deployment.id}`}
-                          />
-                          {deploymentDateErrors[`${deployment.id}-end`] && (
-                            <span className="text-xs text-red-500 mt-1">{deploymentDateErrors[`${deployment.id}-end`]}</span>
-                          )}
-                        </div>
-                        <Button 
-                          variant="ghost" 
-                          size="icon" 
-                          className="text-destructive"
-                          onClick={() => removeDeployment(period.id, deployment.id)}
-                          data-testid={`button-remove-deployment-${deployment.id}`}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </div>
-                    </div>
-                  ))}
-                  <Button 
-                    variant="outline" 
-                    size="sm" 
-                    className="w-full"
-                    onClick={() => addDeployment(period.id)}
-                    data-testid="button-add-deployment"
-                  >
-                    <Plus className="mr-2 h-3 w-3" /> Add Deployment
-                  </Button>
-                </div>
-              </div>
-              
               <div className="flex justify-end pt-4">
                 {servicePeriods.length > 1 && (
                   <Button 

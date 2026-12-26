@@ -19,7 +19,6 @@ import {
   Lock,
   MessageSquare,
   CalendarDays,
-  ScrollText,
   Scale
 } from "lucide-react";
 import { ContactUsDialog } from "@/components/ContactUsDialog";
@@ -42,15 +41,13 @@ import { NotificationDropdown } from "@/components/NotificationDropdown";
 export function getWorkflowProgress() {
   const profileComplete = localStorage.getItem("personalInfoComplete") === "true";
   const serviceHistoryComplete = localStorage.getItem("serviceHistoryComplete") === "true";
-  const medicalConditionsComplete = localStorage.getItem("medicalConditionsComplete") === "true";
 
   return {
     profileComplete,
     serviceHistoryComplete,
-    medicalConditionsComplete,
     canAccessServiceHistory: profileComplete,
-    canAccessMedicalConditions: profileComplete && serviceHistoryComplete,
-    canAccessClaimBuilder: profileComplete && serviceHistoryComplete && medicalConditionsComplete,
+    // Medical Conditions step removed: Claim Builder now unlocks after Service History.
+    canAccessClaimBuilder: profileComplete && serviceHistoryComplete,
   };
 }
 
@@ -158,14 +155,6 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
               isLocked={!workflowProgress.canAccessServiceHistory}
               lockedMessage="Complete Personal Info first"
             />
-            <NavItem
-              href="/dashboard/medical-history"
-              label="3. Medical Conditions"
-              isActive={location === "/dashboard/medical-history"}
-              isSubItem
-              isLocked={!workflowProgress.canAccessMedicalConditions}
-              lockedMessage="Complete Service History first"
-            />
           </CollapsibleContent>
         </Collapsible>
 
@@ -177,15 +166,14 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
         <NavItem
           href="/dashboard/claim-builder"
           icon={FileText}
-          label="4. Claim Builder"
+          label="3. Claim Builder"
           isActive={location === "/dashboard/claim-builder"}
           isLocked={!workflowProgress.canAccessClaimBuilder}
-          lockedMessage="Complete Medical Conditions first"
+          lockedMessage="Complete Service History first"
         />
 
         {/* Booking calendar for the Onboarding Consulting Call */}
         <NavItem href="/dashboard/calendar" icon={CalendarDays} label="Calendar" isActive={location === "/dashboard/calendar"} />
-        <NavItem href="/dashboard/narrative" icon={ScrollText} label="Personal Narrative" isActive={location === "/dashboard/narrative"} />
         <NavItem href="/dashboard/regulatory" icon={Scale} label="Regulatory Library" isActive={location === "/dashboard/regulatory"} />
 
         <div className="pt-4 pb-2 px-3 text-xs font-semibold text-sidebar-foreground/50 uppercase tracking-wider">
