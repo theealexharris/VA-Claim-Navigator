@@ -30,6 +30,15 @@ export const GHL_ALLOWED_SOURCES = [
   "purchase_confirmation", "followup_communication",
 ] as const;
 
+// Enumerated, pre-approved marketing tags. Tags NOT in this set are dropped — we do not forward
+// free-form tags to the CRM (defense beyond keyword matching; M6 Part 3).
+export const GHL_ALLOWED_TAGS = [
+  "newsletter", "webinar", "free_resource", "demo_request", "support", "onboarding",
+  "customer", "prospect", "appointment", "followup",
+] as const;
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 // Terms that must NEVER be forwarded to the marketing CRM — matched against field NAMES (nested
 // included) and against free-form tag/field VALUES. Covers medical records, SSNs, VA claim evidence,
 // diagnoses, disability details, and other sensitive medical information (M5 Part 3).
@@ -68,22 +77,29 @@ export function isGhlEnabled(): boolean {
 export function sanitizeForGhl(input: Record<string, any>): GhlContactPayload {
   assertNoForbiddenKeys(input);
 
-  // Tags: keep only short, non-sensitive tokens.
+  // Tags: ENUMERATED allow-list only (not just keyword-deny). Anything not pre-approved is dropped.
   const rawTags = Array.isArray(input.tags) ? input.tags : [];
+  const allowedTagSet = new Set<string>(GHL_ALLOWED_TAGS as readonly string[]);
   const tags = rawTags
-    .filter((t: any) => typeof t === "string" && t.length <= 40 && !matchesForbidden(t))
+    .filter((t: any) => typeof t === "string" && allowedTagSet.has(t) && !matchesForbidden(t))
     .slice(0, 10);
 
-  const email = typeof input.email === "string" ? input.email.trim() : undefined;
-  const phone = typeof input.phone === "string" ? input.phone.replace(/[^\d+]/g, "") : undefined;
+  // Validated contact fields: email must look like an email; phone reduced to digits/+.
+  const rawEmail = typeof input.email === "string" ? input.email.trim() : "";
+  const email = EMAIL_RE.test(rawEmail) ? rawEmail.toLowerCase() : undefined;
+  const phone = typeof input.phone === "string" ? input.phone.replace(/[^\d+]/g, "") || undefined : undefined;
+
+  // Source must be one of the enumerated permitted sources, else omitted (upsert will refuse).
+  const source = typeof input.source === "string" && (GHL_ALLOWED_SOURCES as readonly string[]).includes(input.source)
+    ? input.source : undefined;
 
   return {
-    firstName: typeof input.firstName === "string" ? input.firstName : undefined,
-    lastName: typeof input.lastName === "string" ? input.lastName : undefined,
+    firstName: typeof input.firstName === "string" ? input.firstName.slice(0, 80) : undefined,
+    lastName: typeof input.lastName === "string" ? input.lastName.slice(0, 80) : undefined,
     email,
     phone,
-    marketingConsent: !!input.marketingConsent,
-    source: input.source,
+    marketingConsent: input.marketingConsent === true, // explicit opt-in only (no implied consent)
+    source,
     tags: tags.length ? tags : undefined,
   };
 }
@@ -95,8 +111,13 @@ export function sanitizeForGhl(input: Record<string, any>): GhlContactPayload {
 export async function upsertContact(input: Record<string, any>): Promise<{ sent: boolean; reason?: string }> {
   const payload = sanitizeForGhl(input); // enforces data minimization even in prep
   if (!isGhlEnabled()) return { sent: false, reason: "GoHighLevel integration is not enabled (preparation only)." };
+  if (!payload.email) return { sent: false, reason: "A valid contact email is required." };
   if (!payload.source || !(GHL_ALLOWED_SOURCES as readonly string[]).includes(payload.source)) {
     return { sent: false, reason: "Unrecognized or missing permitted source." };
+  }
+  // Explicit marketing consent is REQUIRED before any CRM transmission (no implied consent).
+  if (payload.marketingConsent !== true) {
+    return { sent: false, reason: "Explicit marketing consent is required before CRM transmission." };
   }
   // Intentionally not implemented until owner approves activation.
   return { sent: false, reason: "Activation pending owner approval." };

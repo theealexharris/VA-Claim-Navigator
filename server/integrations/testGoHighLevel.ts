@@ -43,9 +43,24 @@ async function main() {
     assert.throws(() => sanitizeForGhl({ email: "x@example.test", contact: { diagnosis: "PTSD" } } as any), /Refusing to send/);
   });
 
-  await check("sensitive tags are dropped; clean tags kept", () => {
-    const out = sanitizeForGhl({ email: "x@example.test", tags: ["newsletter", "diagnosis: PTSD", "webinar", "disability 70%"] });
-    assert.deepStrictEqual(out.tags, ["newsletter", "webinar"]);
+  await check("tags are enumerated-allow-list only (non-approved + sensitive dropped)", () => {
+    const out = sanitizeForGhl({ email: "x@example.test", tags: ["newsletter", "diagnosis: PTSD", "webinar", "disability 70%", "random_freeform"] });
+    assert.deepStrictEqual(out.tags, ["newsletter", "webinar"]); // random_freeform not in allow-list
+  });
+
+  await check("invalid email is rejected (validated field)", () => {
+    assert.strictEqual(sanitizeForGhl({ email: "not-an-email" }).email, undefined);
+    assert.strictEqual(sanitizeForGhl({ email: "ok@example.test" }).email, "ok@example.test");
+  });
+
+  await check("invalid source is omitted (enumerated)", () => {
+    assert.strictEqual(sanitizeForGhl({ email: "x@example.test", source: "spam_blast" }).source, undefined);
+    assert.strictEqual(sanitizeForGhl({ email: "x@example.test", source: "contact_request" }).source, "contact_request");
+  });
+
+  await check("consent is explicit opt-in only (truthy non-true does not count)", () => {
+    assert.strictEqual(sanitizeForGhl({ email: "x@example.test", marketingConsent: "yes" as any }).marketingConsent, false);
+    assert.strictEqual(sanitizeForGhl({ email: "x@example.test", marketingConsent: true }).marketingConsent, true);
   });
 
   await check("disabled upsertContact performs NO external call (returns sent:false)", async () => {

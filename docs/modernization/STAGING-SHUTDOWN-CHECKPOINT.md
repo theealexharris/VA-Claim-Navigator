@@ -177,6 +177,23 @@ all PASS (tsc 0; build OK); live suites PENDING. See `PHASE-II-MILESTONE-5-REPOR
 GoHighLevel `GHL_ENABLED/GHL_API_KEY/GHL_LOCATION_ID`; email `SMTP_HOST/PORT/SECURE/USER/PASS/FROM` —
 all documented in `.env.staging.example`. None activated.
 
+## Milestone 6 (2026-12-26) — Security, performance, dependencies, persistence
+Stripe webhook hardened: durable ledger abstraction (claim→commit→release; prepared Supabase impl),
+atomic processing with retry-on-failure (5xx), tier derived from actual subscribed price (no
+Deluxe/Business downgrade), payment-completion gate, server-derived add-on/tier, ownership checks.
+Persistence audit: only the affiliate store (file) and webhook ledger (memory) were ephemeral; the
+committed `.vcn-data/affiliates.json` was SYNTHETIC test output — untracked + gitignored; tests now
+isolate `AFFILIATE_DATA_DIR`. Prepared (NOT applied) migrations `0002_stripe_webhook_events.sql` and
+`0003_affiliates.sql`; provider-neutral affiliate repository added. GoHighLevel strengthened to
+validated/enumerated fields + sources + tags + explicit consent. Dependency audit: safe `qs` fix
+applied (overrides ^6.16.3 → 6.17.2); residuals are dev-only tooling and the provider-gated InsForge
+SDK's `zod@0.7.0` (our direct zod is patched). DB pool bounded with timeouts. Consolidated staging
+runbook added (`STAGING-VERIFICATION-RUNBOOK.md`). Offline gate all PASS (tsc 0; build OK); live
+suites PENDING. See `PHASE-II-MILESTONE-6-REPORT.md`.
+
+**Prepared migrations (require separate authorization, staging-first):** `migrations/0002_*`,
+`migrations/0003_*` — additive, service-role-only; not applied.
+
 ## Safety invariants (unchanged)
 Pricing/Stripe/billing/checkout/GoHighLevel untouched and inactive; all IP preserved; no customer
 or production data imported; no additional paid resources.
