@@ -174,6 +174,8 @@ Everything else persists in the database or source.
 4. Dev-only `esbuild`/`drizzle-kit` advisories (no non-breaking fix).
 
 ## New Checkpoint Commit
-`<filled on commit>` — branch `claude/vcn-modernization-1797979802`.
+- Parts 1–2: `3c86f6e`
+- Parts 3–6 + report: `11977a2` (latest)
+- Branch `claude/vcn-modernization-1797979802`.
 
 **Stop point:** Awaiting authorization before Milestone 7.
