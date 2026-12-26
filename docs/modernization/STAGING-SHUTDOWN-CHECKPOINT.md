@@ -1,5 +1,24 @@
 # VA Claim Navigator — Staging Shutdown Checkpoint & Resume
 
+> ## ⚠️ MANDATORY INFRASTRUCTURE PRESERVATION DIRECTIVE (owner, 2026-12-26)
+> **Do NOT remove, uninstall, disable, decommission, or delete InsForge or any existing InsForge
+> dependencies, SDKs, databases, authentication services, storage resources, credentials, integrations,
+> or production configurations.** Maintain **dual-backend compatibility** between InsForge and Supabase.
+> Supabase staging verification continues with **synthetic data only**.
+>
+> InsForge must remain operational until ALL of the following, in order:
+> 1. The owner authorizes the paid Supabase upgrade.
+> 2. Complete production backups are created and verified.
+> 3. All production data, authentication accounts, documents, and business records are successfully migrated.
+> 4. Functional, security, and data-reconciliation tests pass.
+> 5. Production cutover AND rollback capability are verified.
+> 6. The owner SEPARATELY authorizes InsForge retirement.
+>
+> Do not modify production infrastructure or activate paid services as part of this directive. The
+> Supabase-only path described elsewhere in these docs is PREPARATION ONLY and is NOT to be executed
+> (no dynamic-import gating that drops InsForge, no `npm uninstall @insforge/sdk`, no InsForge removal)
+> until step 6 is authorized.
+
 > Purpose: a durable record so development can pause and resume later without losing progress.
 > Secrets are referenced by **name only** — no values live in this repo. Production is never touched.
 

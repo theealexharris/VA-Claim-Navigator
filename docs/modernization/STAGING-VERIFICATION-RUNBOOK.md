@@ -6,6 +6,16 @@
 Synthetic records and mocked integrations only. **Do not perform these operations until you authorize
 staging verification** — this document is the plan.
 
+> ## ⚠️ MANDATORY INFRASTRUCTURE PRESERVATION DIRECTIVE (owner, 2026-12-26)
+> **InsForge stays fully operational throughout staging verification.** Do NOT remove, uninstall,
+> disable, decommission, or delete InsForge or any InsForge dependency, SDK, database, auth service,
+> storage resource, credential, integration, or production configuration. Maintain **dual-backend
+> compatibility** (InsForge + Supabase). This runbook uses **synthetic data only** and touches staging
+> only. InsForge may be retired only after the owner (1) authorizes the paid Supabase upgrade, (2) has
+> verified production backups, (3) has migrated all production data/auth/documents/business records,
+> (4) passes functional + security + reconciliation tests, (5) verifies cutover AND rollback, and
+> (6) SEPARATELY authorizes InsForge retirement. Do not activate paid services or modify production here.
+
 > Conventions: PowerShell sets a session variable with `$env:NAME = "value"` (NOT `NAME=value npm ...`,
 > which is Unix-only). Secrets are referenced by NAME; never type real secret values into the console or
 > echo them. `BACKEND_PROVIDER` stays `supabase` for staging. Project ref: `rtjzjlpbrvzfnnhbqyej`.

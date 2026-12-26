@@ -4,6 +4,20 @@
 **Scope:** plan only. **No real veteran data is transferred at this stage.** Migrations are not executed.
 Production (InsForge) stays live; the legacy rollback path is preserved.
 
+> ## ⚠️ MANDATORY INFRASTRUCTURE PRESERVATION DIRECTIVE (owner, 2026-12-26)
+> **Do NOT remove, uninstall, disable, decommission, or delete InsForge or any existing InsForge
+> dependencies, SDKs, databases, authentication services, storage resources, credentials, integrations,
+> or production configurations.** Maintain **dual-backend compatibility** between InsForge and Supabase.
+> InsForge must remain operational until ALL of the following, in order: (1) owner authorizes the paid
+> Supabase upgrade; (2) complete production backups created and verified; (3) all production data, auth
+> accounts, documents, and business records successfully migrated; (4) functional, security, and
+> data-reconciliation tests pass; (5) production cutover AND rollback capability verified; (6) owner
+> SEPARATELY authorizes InsForge retirement.
+>
+> Consequently, Part 5 below ("InsForge dependency removal") is **PREPARATION ONLY**. The dynamic-import
+> gating, Supabase-only bundle, and `npm uninstall @insforge/sdk` steps are NOT to be executed until
+> step 6 is separately authorized. Do not modify production infrastructure or activate paid services.
+
 ---
 
 ## Part 3 — Production data inventory & preservation plan
