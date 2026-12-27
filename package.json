@@ -29,6 +29,7 @@
     "test:mapping": "tsx server/supabase/testStorageMapping.ts",
     "test:adapter": "tsx server/supabase/testAdapterMapping.ts",
     "test:crud": "tsx server/supabase/testCrudLive.ts",
+    "test:crud-compare": "tsx server/supabase/testCrudCompare.ts",
     "test:ai": "tsx server/ai/testAIProvider.ts",
     "test:ai-content": "tsx server/ai/testAIContent.ts",
     "test:docengine": "tsx server/documents/testDocEngine.ts",

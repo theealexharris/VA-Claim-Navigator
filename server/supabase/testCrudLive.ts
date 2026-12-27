@@ -16,6 +16,7 @@
  */
 import { createHmac } from "node:crypto";
 import { adminClient, authClient, userClient } from "./client";
+import { nestedValueEquals, isCleanupConfirmed } from "./crudCompare";
 
 const BASE = (process.env.BASE_URL || "").replace(/\/$/, "");
 const EXPECTED_APP_URL = (process.env.STAGING_APP_URL || "https://va-claim-navigator-staging.onrender.com").replace(/\/$/, "");
@@ -125,8 +126,12 @@ async function run() {
     if (!id) { ok(`${s.name}: created id present`, false, "no id — skipping"); continue; }
     track(s.table, id);
     ok(`${s.name}: create returns camelCase (userId present)`, c.body?.userId != null);
+    // Semantic deep equality (M8): jsonb round-trips object-array values with canonical (reordered) KEY
+    // order, so an order-sensitive JSON.stringify compare produced a false negative for `deployments`.
+    // isDeepStrictEqual ignores object-key order but still enforces value/type equality, object nesting,
+    // ARRAY order+length, and detection of missing/extra properties and key-casing differences.
     if (s.nested) ok(`${s.name}: nested JSON (${s.nested.field}) round-trips`,
-      JSON.stringify(c.body?.[s.nested.field]) === JSON.stringify(s.nested.value));
+      nestedValueEquals(c.body?.[s.nested.field], s.nested.value));
 
     ok(`${s.name}: owner list includes record`, Array.isArray((await api("GET", s.path, { token: u1.token })).body)
       && (await api("GET", s.path, { token: u1.token })).body.some((r: any) => r.id === id));
@@ -184,9 +189,20 @@ async function cleanup() {
   for (const [table, ids] of Object.entries(created)) {
     for (const id of ids) {
       try {
-        await admin.from(table).delete().eq("id", id);
-        const { data } = await admin.from(table).select("id").eq("id", id).maybeSingle();
-        ok(`cleanup verified: ${table}/${id} removed`, !data);
+        // A delete OR read error must NOT be misclassified as a successful cleanup just because the
+        // follow-up select returned no row. Removal is confirmed ONLY when the delete succeeded, the
+        // verifying read succeeded, AND no row remains.
+        const del = await admin.from(table).delete().eq("id", id);
+        const sel = await admin.from(table).select("id").eq("id", id).maybeSingle();
+        const removed = isCleanupConfirmed(del, sel);
+        const reason = del.error?.message
+          ? `delete error: ${del.error.message}`
+          : sel.error?.message
+            ? `verify-read error: ${sel.error.message}`
+            : sel.data
+              ? "row still present after delete"
+              : undefined;
+        ok(`cleanup verified: ${table}/${id} removed`, removed, reason);
       } catch (e: any) {
         ok(`cleanup verified: ${table}/${id} removed`, false, e?.message);
       }
