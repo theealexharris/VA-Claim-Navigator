@@ -327,6 +327,45 @@ promo-gated behavior) is recorded **deferred/unverified — not passed**. No pai
 production change, no InsForge removal, and payment restrictions are not bypassed globally. See
 `PHASE-II-MILESTONE-8-FUNCTIONAL-VERIFICATION-PLAN.md` (Payment gate + remaining non-payment order).
 
+## 🛑 DEVELOPMENT PAUSE #2 (owner directive 2026-12-26) — checkpoint `1d33471`
+
+**Development is PAUSED again.** No further coding, testing, deployment, migrations, paid integration
+activation, database changes, production modifications, or resource deletion until the owner explicitly
+authorizes resumption. The owner **approves preservation** of the remaining non-payment verification plan
+but does **not** authorize beginning that testing yet. This section is documentation only.
+
+**Current checkpoint / branch:** `1d33471` on `claude/vcn-modernization-1797979802`.
+
+### Completed work preserved (as recorded; owner-confirmed where noted)
+- Customer isolation: **ALL PASS** (owner-confirmed).
+- Document isolation: **14/14 PASS** (owner-confirmed).
+- Live CRUD: **83/83 PASS** (owner-confirmed; the service-history `deployments` jsonb compare fix at
+  `1313d48`).
+- CRUD comparison regression (`test:crud-compare`, offline): **12/12 PASS**.
+- Synthetic account authentication and dashboard access (owner-confirmed).
+- Latest frontend modifications (approved UI removals: MOS/AFSC field, Deployments & Locations, the
+  Medical History & Conditions step, the Personal Narrative feature; workflow rewired — `d0aa3eb`).
+- Deferred Stripe/payment testing plan (Section 7 deferred/unverified — not passed).
+
+### Infrastructure & preservation
+InsForge infrastructure and complete InsForge/Supabase dual-backend compatibility maintained. All source
+code, intellectual property, documentation, staging data, and Render configurations preserved. No paid
+services activated; no production, schema, or migration change; no resource deletion.
+
+### Render staging status — ⚠️ SUSPENSION NOT YET CONFIRMED
+Per owner instruction, Render staging is **recorded as suspended ONLY after the owner confirms its
+suspension**. As of `1d33471` the owner has **not** reconfirmed suspension in this phase (staging was
+updated to `044a0a1` and used for the M8 live tests), so suspension is **unconfirmed/pending** here.
+Do not assert staging is suspended until the owner confirms.
+
+### Resume requirements
+Resume ONLY on explicit owner authorization. On resume: recover `1d33471` non-destructively
+(`git fetch` + `git merge --ff-only`); confirm staging credential security (active key
+`vcn_staging_render_v3`; do not rotate or recreate); then proceed with the approved remaining non-payment
+verification order in `PHASE-II-MILESTONE-8-FUNCTIONAL-VERIFICATION-PLAN.md`. Payment testing, paid
+upgrade, production migration/cutover, deployment, and InsForge retirement each require SEPARATE owner
+authorization.
+
 ## Safety invariants (unchanged)
 Pricing/Stripe/billing/checkout/GoHighLevel untouched and inactive; all IP preserved; no customer
 or production data imported; no additional paid resources.
