@@ -316,6 +316,17 @@ Stripe webhook, post-restart persistence) — plan documented in `PHASE-II-MILES
 Synthetic data / mock AI / simulated payments only. No paid services, no production changes, no migrations,
 no InsForge removal, no additional deployment.
 
+## Payment-testing deferral (owner directive 2026-12-26)
+Owner deferred ALL live Stripe checkout, payment processing, subscription purchases, promo-code
+redemption, and payment-related functional testing. Pricing, subscription tiers, existing checkout code,
+payment restrictions, and customer entitlements are NOT modified; Stripe architecture/integrations are
+preserved intact for future authorized testing. Milestone 8 continues with non-payment-dependent
+functionality, database persistence, security verification, and migration readiness only. Any functional
+feature blocked by the payment gate (M8 Section 7 Stripe/webhook verification, and any entitlement/tier/
+promo-gated behavior) is recorded **deferred/unverified — not passed**. No paid services activated, no
+production change, no InsForge removal, and payment restrictions are not bypassed globally. See
+`PHASE-II-MILESTONE-8-FUNCTIONAL-VERIFICATION-PLAN.md` (Payment gate + remaining non-payment order).
+
 ## Safety invariants (unchanged)
 Pricing/Stripe/billing/checkout/GoHighLevel untouched and inactive; all IP preserved; no customer
 or production data imported; no additional paid resources.

@@ -49,18 +49,45 @@ Sign in as a synthetic user and confirm the approved removals stay removed and t
   read `GET /api/referrals` and `/api/referrals/stats`; confirm records persist through the active
   (Supabase) affiliate backend with no silent fallback, and codes/hashes are stable.
 
-## 7. Simulated Stripe webhook verification
-- Replay **simulated** Stripe events only (no live keys): confirm claim→commit→release ledger is
-  idempotent on duplicate event ids, interrupted events recover via lease, subscription ownership is
-  checked against the stored Stripe customer id, and no duplicate entitlement is granted. (Offline
-  `test:stripe` / `test:ledger` already PASS; this step confirms against staging persistence.)
+## 7. Stripe / payment verification — ⏸️ DEFERRED (owner directive 2026-12-26)
+**Status: DEFERRED / UNVERIFIED — not passed.** Per owner directive, all live Stripe checkout, payment
+processing, subscription purchases, promo-code redemption, and payment-related functional testing are
+deferred. Do not run live or simulated payment/webhook functional tests against staging, and do not
+modify pricing, tiers, checkout code, payment restrictions, or customer entitlements. Stripe architecture
+and integrations are preserved intact for future authorized testing.
+- Already-complete, non-live evidence (unchanged): offline `test:stripe` and `test:ledger` PASS at the
+  code level (ledger idempotency, lease recovery, ownership check, no duplicate entitlement). These are
+  existing code-level results, **not** a staging payment test, and do not satisfy this deferred item.
+- Any functional feature that depends on a completed payment, an active subscription tier, or promo-code
+  redemption is recorded as **deferred/unverified**, not passed, until the owner authorizes payment
+  testing.
 
 ## 8. Persistence after an authorized Render restart
 - **Owner-authorized** restart of the existing staging service only (no redeploy, no new resource):
   after restart, re-read records created in steps 3–6 and confirm they persist (durable Supabase
   storage), auth/session still works, and no data was lost.
 
+## Payment gate (owner directive 2026-12-26)
+Payment testing is deferred. Steps 1–6 and 8 (all non-payment-dependent) proceed on synthetic data and
+mock AI. Step 7 and any entitlement/tier/promo-gated behavior are **deferred/unverified**. Where a
+non-payment step reaches a point that requires a completed payment or active paid tier, that sub-check is
+recorded as deferred, not passed; the rest of the step still runs. No payment restriction is bypassed
+globally and no checkout/pricing/entitlement code is modified.
+
+## Remaining non-payment staging verification order (for owner approval)
+1. Section 1 — frontend + approved UI removals regression.
+2. Section 2 — ClaimBuilder workflow gating.
+3. Section 5 — account/profile functionality.
+4. Section 3 — synthetic uploads + mock AI analysis.
+5. Section 4 — document generation (mock AI).
+6. Section 6 — affiliate persistence (record-level; reward-payout/entitlement parts deferred).
+7. Section 8 — persistence after an authorized Render restart.
+8. Migration-readiness review (read-only; no migration executed).
+(Section 7 Stripe/payment verification deferred until separately authorized.)
+
 ## Exit criteria
-All eight areas PASS on synthetic data with mock AI and simulated payments. Milestone 8 is **not**
-complete until the owner confirms these functional results. No production, paid, migration, InsForge, or
-deployment action is part of this plan.
+Sections 1–6 and 8 PASS on synthetic data with mock AI. Payment-dependent checks (Section 7 and any
+entitlement/tier/promo-gated behavior) are recorded **deferred/unverified**. Milestone 8 is **not**
+marked complete until the owner confirms the non-payment functional results and separately authorizes and
+completes payment testing. No production, paid, migration, InsForge, or deployment action is part of this
+plan.
