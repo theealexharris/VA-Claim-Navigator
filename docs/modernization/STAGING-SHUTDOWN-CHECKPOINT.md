@@ -296,6 +296,26 @@ dual-backend compatibility retained.
 7. **Review production migration readiness**; await SEPARATE owner approval for any paid upgrade,
    production migration, deployment, or InsForge retirement.
 
+## Milestone 8 — Live staging verification (owner-confirmed at `1313d48`, 2026-12-26)
+Owner reran the authenticated live staging suite (synthetic accounts, mock AI, simulated payments) and
+reported the following results. These are **owner-reported** results recorded as confirmed by the owner:
+- Both synthetic accounts authenticate successfully (passwords were reset by the owner; original
+  synthetic user IDs preserved).
+- Customer isolation: **ALL PASS**.
+- Render staging deployed at `044a0a1`.
+- External security checks: **200 / 401 / 401 / 401**.
+- Render publishable key configuration corrected.
+- Live document isolation: **ALL PASS, 14/14**.
+- CRUD comparison regression (`test:crud-compare`, offline): **ALL PASS, 12/12**.
+- Live CRUD: **ALL PASS — 83 ran, 0 failed** (the prior sole failure, service-history `deployments`
+  nested-JSON round-trip, was corrected at `1313d48` — jsonb key-order compare defect, not data loss).
+
+**Remaining M8 work:** functional verification (frontend + approved UI removals, ClaimBuilder workflow,
+synthetic uploads + mock AI, document generation, account/profile, affiliate persistence, simulated
+Stripe webhook, post-restart persistence) — plan documented in `PHASE-II-MILESTONE-8-FUNCTIONAL-VERIFICATION-PLAN.md`.
+Synthetic data / mock AI / simulated payments only. No paid services, no production changes, no migrations,
+no InsForge removal, no additional deployment.
+
 ## Safety invariants (unchanged)
 Pricing/Stripe/billing/checkout/GoHighLevel untouched and inactive; all IP preserved; no customer
 or production data imported; no additional paid resources.
